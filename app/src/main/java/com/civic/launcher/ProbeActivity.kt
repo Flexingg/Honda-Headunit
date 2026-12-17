@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Environment
+import android.os.IBinder
 import android.text.method.ScrollingMovementMethod
 import android.view.View
 import android.widget.LinearLayout
@@ -19,22 +20,21 @@ import java.util.Locale
  * Diagnostic dump for finding the head unit's internal vehicle/climate
  * service once ADB access is available (see docs/HACKING.md).
  *
- * Not wired into normal launcher navigation — it's not something the
- * driver should stumble into. Launch it with:
+ * Launch via Settings -> Diagnostic probe, or:
  *   adb shell am start -n com.civic.launcher/.ProbeActivity
  *
- * Everything here is read-only recon: build props, root availability,
- * installed packages (filtered for vehicle/climate/CAN keywords), the
- * full binder service registry, running services, /dev nodes, and
- * open sockets. The goal is spotting the channel the factory climate
- * app uses to reach B-CAN without needing a full /system pull first.
+ * Everything here is read-only recon: build/vendor props, root check,
+ * Honda/Mitsubishi packages with APK paths & exported components,
+ * binder services WITH AIDL interface descriptors (via IBinder.getInterfaceDescriptor),
+ * /system/framework & /system/app inventory, input devices (steering wheel),
+ * running services, /dev nodes, open sockets, and mounts.
  */
 class ProbeActivity : Activity() {
     private lateinit var out: TextView
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        out = text("", 11f, face = android.graphics.Typeface.MONOSPACE).apply {
+        out = text("Running recon…", 11f, face = android.graphics.Typeface.MONOSPACE).apply {
             setSingleLine(false)
             ellipsize = null
             setTextIsSelectable(true)
@@ -56,18 +56,25 @@ class ProbeActivity : Activity() {
     }
 
     private fun run() {
-        val sb = StringBuilder()
-        section(sb, "build") { buildProps() }
-        section(sb, "root") { rootCheck() }
-        section(sb, "packages matching vehicle/climate/CAN keywords") { packages() }
-        section(sb, "all packages") { allPackages() }
-        section(sb, "binder services (ServiceManager.listServices)") { binderServices() }
-        section(sb, "running services (ActivityManager)") { runningServices() }
-        section(sb, "/dev nodes") { devNodes() }
-        section(sb, "/proc/net/unix") { procFile("/proc/net/unix") }
-        section(sb, "/proc/net/tcp") { procFile("/proc/net/tcp") }
-        section(sb, "mounts") { mounts() }
-        out.text = sb.toString()
+        out.text = "Running read-only recon on background thread…"
+        Thread({
+            val sb = StringBuilder()
+            section(sb, "build") { buildProps() }
+            section(sb, "vendor / vehicle system props") { vendorProps() }
+            section(sb, "root") { rootCheck() }
+            section(sb, "packages matching vehicle/climate/CAN keywords (+ APK paths & components)") { packages() }
+            section(sb, "binder services + AIDL interface descriptors") { binderServices() }
+            section(sb, "/system/framework & /system/app") { systemFiles() }
+            section(sb, "input devices (/proc/bus/input/devices)") { procFile("/proc/bus/input/devices") }
+            section(sb, "running services (ActivityManager)") { runningServices() }
+            section(sb, "/dev nodes") { devNodes() }
+            section(sb, "/proc/net/unix") { procFile("/proc/net/unix") }
+            section(sb, "/proc/net/tcp") { procFile("/proc/net/tcp") }
+            section(sb, "mounts") { mounts() }
+            section(sb, "all packages") { allPackages() }
+            val result = sb.toString()
+            runOnUiThread { out.text = result }
+        }, "probe").start()
     }
 
     private fun section(sb: StringBuilder, title: String, body: () -> String) {
@@ -87,24 +94,46 @@ class ProbeActivity : Activity() {
         return "$props\ngetenforce = ${exec("getenforce")}"
     }
 
+    private fun vendorProps(): String {
+        val raw = exec("getprop")
+        val propKeys = listOf("honda", "mitsu", "andromeda", "hvac", "can", "vehicle", "car", "mcu", "usb", "adb", "da.", "displayaudio")
+        val lines = raw.lines().filter { line ->
+            val l = line.lowercase(Locale.US)
+            propKeys.any { l.contains(it) }
+        }
+        return if (lines.isEmpty()) "(no matching props)" else lines.joinToString("\n")
+    }
+
     private fun rootCheck(): String =
         "which su: ${exec("which su")}\nid: ${exec("id")}\nsu -c id: ${exec("su -c id")}"
 
     private val keywords = listOf(
         "honda", "mitsubishi", "andromeda", "climate", "hvac", "vehicle",
-        "can", "diag", "obd", "vci", "body", "ecu", "bus"
+        "can", "diag", "obd", "vci", "body", "ecu", "bus", "audio", "radio", "meter", "camera", "steer"
     )
 
     private fun packages(): String {
-        val all = packageManager.getInstalledPackages(PackageManager.GET_SERVICES)
+        val flags = PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or
+            PackageManager.GET_ACTIVITIES or PackageManager.GET_PROVIDERS
+        val all = packageManager.getInstalledPackages(flags)
         val hits = all.filter { pkg ->
             val n = pkg.packageName.lowercase(Locale.US)
             keywords.any { n.contains(it) }
         }
         if (hits.isEmpty()) return "(no package name matched — check 'all packages' below)"
         return hits.joinToString("\n\n") { pkg ->
-            val svcs = pkg.services?.joinToString(", ") { it.name }.orEmpty()
-            "${pkg.packageName}  (uid=${pkg.applicationInfo?.uid})\n  services: $svcs"
+            val sb = StringBuilder()
+            sb.append("${pkg.packageName}  (uid=${pkg.applicationInfo?.uid})\n")
+            sb.append("  apk: ${pkg.applicationInfo?.sourceDir}\n")
+            val svcs = pkg.services?.map { "${it.name} [exp=${it.exported}, perm=${it.permission ?: "none"}]" }.orEmpty()
+            if (svcs.isNotEmpty()) sb.append("  services:\n    ").append(svcs.joinToString("\n    ")).append("\n")
+            val rcvs = pkg.receivers?.map { "${it.name} [exp=${it.exported}, perm=${it.permission ?: "none"}]" }.orEmpty()
+            if (rcvs.isNotEmpty()) sb.append("  receivers:\n    ").append(rcvs.joinToString("\n    ")).append("\n")
+            val provs = pkg.providers?.map { "${it.authority} (${it.name}) [exp=${it.exported}]" }.orEmpty()
+            if (provs.isNotEmpty()) sb.append("  providers:\n    ").append(provs.joinToString("\n    ")).append("\n")
+            val acts = pkg.activities?.filter { it.exported }?.map { it.name }.orEmpty()
+            if (acts.isNotEmpty()) sb.append("  exported activities:\n    ").append(acts.joinToString("\n    "))
+            sb.toString().trimEnd()
         }
     }
 
@@ -112,18 +141,37 @@ class ProbeActivity : Activity() {
         packageManager.getInstalledPackages(0).map { it.packageName }.sorted().joinToString("\n")
 
     /**
-     * Full binder service registry via the hidden android.os.ServiceManager.
-     * Not a public API, but Android 4.2.2 (API 17) predates hidden-API
-     * enforcement, so reflection reaches it fine on-device.
+     * Full binder service registry via hidden android.os.ServiceManager, plus
+     * IBinder.getInterfaceDescriptor() to reveal exact AIDL package/class names
+     * without needing root.
      */
     private fun binderServices(): String = try {
         val cls = Class.forName("android.os.ServiceManager")
-        val m = cls.getMethod("listServices")
+        val listM = cls.getMethod("listServices")
+        val getM = cls.getMethod("getService", String::class.java)
         @Suppress("UNCHECKED_CAST")
-        val names = m.invoke(null) as Array<String>
-        names.sorted().joinToString("\n")
+        val names = (listM.invoke(null) as Array<String>).sorted()
+        names.joinToString("\n") { name ->
+            val desc = try {
+                val b = getM.invoke(null, name) as? IBinder
+                b?.interfaceDescriptor ?: "(null)"
+            } catch (e: Throwable) {
+                "(err: ${e.javaClass.simpleName})"
+            }
+            "$name  ->  $desc"
+        }
     } catch (e: Throwable) {
         "reflection failed: $e"
+    }
+
+    private fun systemFiles(): String {
+        fun listDir(path: String): String {
+            val f = File(path)
+            val list = f.listFiles()?.map { it.name }?.sorted() ?: return "(cannot list $path)"
+            return list.joinToString("\n")
+        }
+        return "-- /system/framework --\n${listDir("/system/framework")}\n\n" +
+            "-- /system/app --\n${listDir("/system/app")}"
     }
 
     private fun runningServices(): String {

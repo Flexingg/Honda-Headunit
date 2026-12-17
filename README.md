@@ -11,10 +11,11 @@ The release APK is R8-shrunk and has no libraries besides the Kotlin stdlib.
 Sideload the APK with your Honda hack or `adb install -r app-release.apk`, press Home, pick **Civic** and choose "Always".
 
 ## What it does
-- Home: clock/date with quick controls (volume −/+, Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work navigation, live car tile, phone, app drawer, and an optional pinned favorites dock
+- Home: clock/date with quick controls (volume −/+, Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work/Saved Places navigation, live car tile with warning alerts & one-tap HUD shortcut, phone, app drawer, and an optional pinned favorites dock
+- Drive Mode HUD: minimalist low-glare highway/night screen with segmented RPM shift bar, giant digital speedo, boost/coolant/volts/trip readouts, and a slim bottom media strip
 - Apps drawer: long-press any app to pin up to 4 favorites to Home or hide unused factory apps
-- Car stats: speed, RPM, coolant, intake, throttle, load, fuel, battery voltage from a Bluetooth ELM327 adapter
-- Settings: OBD adapter, mph/km/h, 3 themes, Day/Night/Auto dimming & night brightness, preferred Music/Navigation apps, saved addresses, and Diagnostic Probe shortcut
+- Car stats & OBD Pro: 10 live gauges (speed, RPM, boost/vac PSI, coolant, intake, throttle, load, fuel, battery voltage, live MPG/L per 100km), trip computer (distance, duration, avg/max speed, avg economy, reset), Check Engine DTC scanner & clearer (Mode 03/04), overheat/low-battery/low-fuel alerts, and an offline OBD Simulator mode
+- Settings: OBD adapter & simulator toggle, mph/km/h, 3 Aurora themes + custom wallpaper picker (RenderScript glass blur), Day/Night/Auto dimming & night brightness, preferred Music/Navigation apps, Home/Work/Saved Places, and enhanced Diagnostic Probe (with AIDL binder descriptor recon)
 
 ## Limits on this head unit
 - **HVAC**: the climate strip talks to the climate module over the car's B-CAN bus. The head unit gives apps no way to send commands, so the launcher can't control HVAC.
