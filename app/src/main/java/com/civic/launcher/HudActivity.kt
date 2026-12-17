@@ -24,6 +24,7 @@ import java.util.Locale
 
 /** Segmented horizontal RPM shift bar (green -> amber -> redline) with smooth easing. */
 class RpmBarView(ctx: Context, private val maxRpm: Float = 7000f) : View(ctx) {
+    private val mode = Prefs.displayMode(ctx)
     private val segments = 28
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22FFFFFF }
     private val fgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -42,10 +43,17 @@ class RpmBarView(ctx: Context, private val maxRpm: Float = 7000f) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val gap = context.dp(4).toFloat()
-        val segW = (width - gap * (segments - 1)) / segments
+        val race = mode == DisplayMode.RACE
+        val gap = minOf(context.dp(4).toFloat(), width / (segments * 2f))
+        val skew = if (race) height * 0.26f else 0f
+        val segW = (width - skew - gap * (segments - 1)) / segments
         val r = context.dp(3).toFloat()
         val lit = (shown * segments + 0.5f).toInt()
+        if (race) {
+            c.save()
+            c.translate(skew, 0f)
+            c.skew(-0.26f, 0f)
+        }
         for (i in 0 until segments) {
             val left = i * (segW + gap)
             val frac = (i + 1).toFloat() / segments
@@ -56,12 +64,15 @@ class RpmBarView(ctx: Context, private val maxRpm: Float = 7000f) : View(ctx) {
                 fgPaint.color = when {
                     frac >= 0.82f -> 0xFFFF5252.toInt()
                     frac >= 0.62f -> 0xFFFFB020.toInt()
+                    race -> mode.accent
+                    mode == DisplayMode.PORSCHE -> 0xFFBDEA49.toInt()
                     else -> 0xFF38D9A9.toInt()
                 }
                 fgPaint
             } else bgPaint
-            c.drawRoundRect(rect, r, r, paint)
+            if (race) c.drawRect(rect, paint) else c.drawRoundRect(rect, r, r, paint)
         }
+        if (race) c.restore()
     }
 }
 
@@ -71,6 +82,7 @@ class RpmBarView(ctx: Context, private val maxRpm: Float = 7000f) : View(ctx) {
  * key vitals, and a slim media strip at the bottom.
  */
 class HudActivity : Activity() {
+    private val mode by lazy { Prefs.displayMode(this) }
     private lateinit var rpmBar: RpmBarView
     private lateinit var speedText: TextView
     private lateinit var unitText: TextView
@@ -129,7 +141,8 @@ class HudActivity : Activity() {
 
         val topBar = row(
             pill("‹", 38, 18f) { finish() },
-            text("DRIVE HUD", 13f, 0.55f, face = MEDIUM),
+            text(if (mode == DisplayMode.CIVIC) "DRIVE HUD" else mode.badge,
+                13f, face = MEDIUM).apply { setTextColor(mode.accent) },
             View(this).weight(1f),
             alertText,
             View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(12), 1) },
@@ -146,16 +159,21 @@ class HudActivity : Activity() {
 
         // Giant speedometer hero
         speedText = text("--", 104f, face = LIGHT).apply {
+            if (mode == DisplayMode.RACE) {
+                typeface = MEDIUM
+                paint.textSkewX = -0.12f
+                setTextColor(mode.accent)
+            }
             includeFontPadding = false
             gravity = Gravity.CENTER
         }
-        unitText = text(CarBus.speedUnit(this).uppercase(Locale.US), 18f, 0.55f, face = MEDIUM)
+        unitText = text(CarBus.speedUnit(this).uppercase(Locale.US), 18f, face = MEDIUM).apply { setTextColor(mode.accent) }
         val speedCol = col(speedText, unitText, gravity = Gravity.CENTER).weight(1.45f)
 
         // Side telemetry readouts
         fun statRow(label: String, initial: String): Pair<View, TextView> {
             val v = text(initial, 20f, face = LIGHT)
-            val box = col(text(label, 10f, 0.45f, face = MEDIUM), v).apply {
+            val box = col(text(label, 12f, face = MEDIUM).apply { setTextColor(mode.accent) }, v).apply {
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) }
             }
@@ -186,7 +204,7 @@ class HudActivity : Activity() {
         }
 
         val content = col(topBar, rpmBar, center, mediaStrip).apply {
-            setBackgroundColor(0xFF05070B.toInt())
+            setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xFF05070B.toInt())
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
 
@@ -207,6 +225,10 @@ class HudActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (mode != Prefs.displayMode(this)) {
+            recreate()
+            return
+        }
         NightMode.apply(this, nightScrim)
         nightBtn.text = NightMode.glyph(this)
         val f = IntentFilter().apply {

@@ -2,6 +2,9 @@
 
 Blue Civic instrument-cluster home screen for the **2016 Honda Civic Display Audio** (Android 4.2.2, API 17, 800×480).
 
+## Display modes
+Use **Mode** on Home or **Settings → Display mode** to select Honda Civic, Porsche 918 Spyder or Race. The choice persists across launches. Race uses a black Home and HUD with electric blue details, a widebody Civic and angled RPM segments. Switching back restores the background you selected. All three styles use the same Civic OBD data, units and alert thresholds.
+
 ## Build
 Open this folder in Android Studio, then **Build → Build APK(s)**, or run `./gradlew assembleRelease`.
 Pushes to `main` also build `app-debug.apk` and `app-release.apk` via GitHub Actions (downloadable from the **Actions** tab).

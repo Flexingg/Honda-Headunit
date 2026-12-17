@@ -77,6 +77,7 @@ class HomeActivity : Activity() {
         nightScrim = glassScreen(content)
     }
 
+    private val mode by lazy { Prefs.displayMode(this) }
     private var themeId = -1
     private var lastWallpaper: String? = null
     private var resumedOnce = false
@@ -84,7 +85,7 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         val curWallpaper = Prefs.wallpaperPath(this)
-        if (resumedOnce && (themeId != Prefs.theme(this) || lastWallpaper != curWallpaper)) {
+        if (resumedOnce && (mode != Prefs.displayMode(this) || themeId != Prefs.theme(this) || lastWallpaper != curWallpaper)) {
             recreate(); return
         }
         resumedOnce = true
@@ -183,7 +184,7 @@ class HomeActivity : Activity() {
         }
 
     private fun panel(child: View, action: () -> Unit) = android.widget.FrameLayout(this).apply {
-        setBackgroundColor(0xEB091321.toInt())
+        background = mode.surface(mode.panel, px(1).coerceAtLeast(1))
         setPadding(px(14), px(8), px(14), px(8))
         addView(child, android.widget.FrameLayout.LayoutParams(-1, -1))
         setOnClickListener { action() }
@@ -198,8 +199,8 @@ class HomeActivity : Activity() {
             addState(intArrayOf(android.R.attr.state_pressed), active)
             addState(intArrayOf(android.R.attr.state_focused),
                 android.graphics.drawable.ColorDrawable(0xFF1166CA.toInt()))
-            addState(intArrayOf(), android.graphics.drawable.ColorDrawable(
-                if (primary) 0xFF0956B9.toInt() else 0xFF192E46.toInt()))
+            addState(intArrayOf(), mode.surface(
+                if (primary) mode.primary else mode.keyFill, px(1).coerceAtLeast(1)))
         }
         button.setOnClickListener { action() }
         button.isFocusable = true
@@ -213,31 +214,38 @@ class HomeActivity : Activity() {
     }
 
     private fun build(): View {
-        val blue = 0xFF69C6FF.toInt()
+        val blue = mode.accent
         val muted = 0xFFBCD0E5.toInt()
         clock = label("--:--", 29)
         date = label("", 15, muted)
         nightBtn = key(NightMode.glyph(this)) { toggleNightMode() }
         nightBtn.contentDescription = "Toggle day or night"
         val top = row(
-            clock.weight(1.7f), date.weight(2.6f),
+            clock.weight(1.45f), date.weight(2.25f),
+            key("Mode") { chooseDisplayMode { recreate() } },
             key("VOL −") { adjustVolume(AudioManager.ADJUST_LOWER) },
             key("VOL +") { adjustVolume(AudioManager.ADJUST_RAISE) },
             nightBtn,
             key("Settings", 1.4f) { startActivity(Intent(this, SettingsActivity::class.java)) }
         ).band(50)
 
-        val badge = label("///  HONDA CIVIC", 19, blue).apply {
+        val badge = label(mode.badge, 19, blue).apply {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-            paint.textSkewX = -0.18f
+            if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
         }
         obdState = label("", 14, muted).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        val civic = ImageView(this).apply {
-            setImageResource(R.drawable.civic_blue)
+        val carArt = ImageView(this).apply {
+            setImageResource(mode.artwork)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Blue 2016 Honda Civic"
+            contentDescription = mode.title
         }
-        speed = label("--", 69).apply { gravity = Gravity.CENTER }
+        speed = label("--", 69).apply {
+            gravity = Gravity.CENTER
+            if (mode == DisplayMode.RACE) {
+                paint.textSkewX = -0.12f
+                setTextColor(blue)
+            }
+        }
         speedUnit = label("", 16, muted).apply { gravity = Gravity.CENTER }
         rpm = label("-- RPM", 16, blue)
         rpmBar = RpmBarView(this)
@@ -245,7 +253,7 @@ class HomeActivity : Activity() {
         val cluster = panel(col(
             row(badge.weight(1f), obdState.weight(1.35f)).band(28),
             row(col(speed, speedUnit, gravity = Gravity.CENTER).weight(1f),
-                civic.weight(2.1f)).weight(1f, false),
+                carArt.weight(2.1f)).weight(1f, false),
             row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
             carLine.band(36)
         )) { startActivity(Intent(this, StatsActivity::class.java)) }
@@ -288,7 +296,7 @@ class HomeActivity : Activity() {
         }
         return col(top, View(this).band(6), center, View(this).band(6), shortcuts, dock).apply {
             setPadding(px(10), px(8), px(10), px(8))
-            setBackgroundColor(0xBF030810.toInt())
+            setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xBF030810.toInt())
         }
     }
 

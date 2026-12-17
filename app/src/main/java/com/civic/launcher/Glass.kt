@@ -130,6 +130,7 @@ class BackdropView(ctx: Context) : View(ctx) {
  * Press feedback: quick shrink, overshoot release — the "fluid" feel.
  */
 open class GlassView(ctx: Context, private val radiusDp: Float = 22f) : FrameLayout(ctx) {
+    private val raceHud = ctx is HudActivity && Prefs.displayMode(ctx) == DisplayMode.RACE
     private val r = radiusDp * resources.displayMetrics.density
     private val rect = RectF()
     private val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -166,6 +167,13 @@ open class GlassView(ctx: Context, private val radiusDp: Float = 22f) : FrameLay
     }
 
     override fun onDraw(c: Canvas) {
+        if (raceHud) {
+            tint.color = android.graphics.Color.BLACK
+            stroke.color = 0xFF0066EA.toInt()
+            c.drawRoundRect(rect, r, r, tint)
+            c.drawRoundRect(rect, r, r, stroke)
+            return
+        }
         c.drawRoundRect(rect, r, r, blurPaint)
         c.drawRoundRect(rect, r, r, tint)
         c.drawRoundRect(rect, r, r, shine)
