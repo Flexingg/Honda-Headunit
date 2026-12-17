@@ -34,13 +34,51 @@ object Backdrop {
         if (sharp != null && blurred != null && w == screenW && h == screenH) return
         screenW = w; screenH = h
         val bw = w / SCALE; val bh = h / SCALE
-        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        paintAurora(Canvas(bmp), bw.toFloat(), bh.toFloat(), Prefs.theme(ctx))
+        val bmp = loadWallpaper(Prefs.wallpaperPath(ctx), bw, bh)
+            ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
+                paintAurora(Canvas(it), bw.toFloat(), bh.toFloat(), Prefs.theme(ctx))
+            }
         sharp = bmp
         blurred = blur(ctx, blur(ctx, bmp, 25f), 25f)
     }
 
     fun invalidate() { sharp = null; blurred = null }
+
+    /** Downsample and center-crop a user wallpaper into bw x bh with a subtle dark scrim for legibility. */
+    private fun loadWallpaper(path: String?, bw: Int, bh: Int): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        val file = java.io.File(path)
+        if (!file.exists() || !file.canRead()) return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= bw && bounds.outHeight / (sample * 2) >= bh) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val src = BitmapFactory.decodeFile(path, opts) ?: return null
+            val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val scale = maxOf(bw.toFloat() / src.width, bh.toFloat() / src.height)
+            val dx = (bw - src.width * scale) / 2f
+            val dy = (bh - src.height * scale) / 2f
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(dx, dy)
+            }
+            canvas.drawBitmap(src, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
+            canvas.drawColor(0x44000000)
+            src.recycle()
+            out
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     /** ColorOS-style soft colour blobs on a deep base. */
     private fun paintAurora(c: Canvas, w: Float, h: Float, theme: Int) {

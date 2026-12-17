@@ -170,13 +170,26 @@ Tegra 3 unit. What's known:
 
 ## Next steps in this repo
 
-- `ProbeActivity` / `ProbeService` (being added) — run after Layer 2 ADB
-  access to dump installed packages, registered services, open sockets,
-  and `/dev` nodes, to find the HVAC/vehicle-service channel without
-  needing a full `/system` pull first.
-- Once root is available: pull `/system/app` and `/system/priv-app`,
-  run `jadx`/`apktool` + `ic1101`'s `aidl-rebuilder` against the climate
-  and vehicle-service APKs.
+- **`ProbeActivity`** (in Settings → *Diagnostic probe*, or `adb shell am start -n com.civic.launcher/.ProbeActivity`) now dumps:
+  - vendor/vehicle system properties (`getprop` filtered for Honda/Mitsubishi/Andromeda/CAN/MCU)
+  - every vehicle/climate/audio/camera package with its exact `/system/app/*.apk` path and exported services/receivers/providers
+  - **every registered binder service alongside its `IBinder.getInterfaceDescriptor()` AIDL class name** (works on API 17 without root)
+  - `/system/framework` & `/system/app` file listings and `/proc/bus/input/devices` (for steering-wheel / bezel button mapping)
+- **Layer 5 Playbook (once ADB port 5000 is connected):**
+  ```bash
+  # 1. Run ProbeActivity, tap Save (⤓), and pull the report:
+  adb shell am start -n com.civic.launcher/.ProbeActivity
+  adb pull /sdcard/civic-probe/ ./civic-probe/
+
+  # 2. Pull the climate/vehicle APKs and vendor framework JARs identified in the dump:
+  adb pull /system/framework/ ./system-framework/
+  adb pull /system/app/<ClimateOrVehicleApp>.apk ./system-apks/
+
+  # 3. Extract AIDL interfaces & decompile:
+  #    - Run librick/ic1101's aidl-rebuilder against the pulled APKs/JARs
+  #    - Inspect with jadx-gui / apktool to find the exact binder transaction codes
+  ```
+- Drop the `probe-*.txt` dump into this repo or share it in chat so we can generate the matching Kotlin binder client for HVAC, steering-wheel keys, or native media control.
 
 ## Sources
 

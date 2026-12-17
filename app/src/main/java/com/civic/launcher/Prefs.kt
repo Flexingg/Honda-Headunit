@@ -40,4 +40,30 @@ object Prefs {
     fun setMusicApp(c: Context, pkg: String?) = p(c).edit().putString("music_app", pkg ?: "").apply()
     fun navApp(c: Context): String? = p(c).getString("nav_app", null)?.takeIf { it.isNotBlank() }
     fun setNavApp(c: Context, pkg: String?) = p(c).edit().putString("nav_app", pkg ?: "").apply()
+
+    // Simulated OBD-II stream for testing gauges/HUD without a live ELM327 adapter
+    fun obdSim(c: Context) = p(c).getBoolean("obd_sim", false)
+    fun setObdSim(c: Context, v: Boolean) = p(c).edit().putBoolean("obd_sim", v).apply()
+
+    // Custom wallpaper file path (null = built-in Aurora theme)
+    fun wallpaperPath(c: Context): String? = p(c).getString("wallpaper_path", null)?.takeIf { it.isNotBlank() }
+    fun setWallpaperPath(c: Context, path: String?) = p(c).edit().putString("wallpaper_path", path ?: "").apply()
+
+    // Extra saved Maps destinations: list of (label, address), stored as "label\taddress" per line
+    fun places(c: Context): List<Pair<String, String>> =
+        (p(c).getString("saved_places", "") ?: "")
+            .split('\n')
+            .mapNotNull { line ->
+                val tab = line.indexOf('\t')
+                if (tab <= 0) null else line.substring(0, tab) to line.substring(tab + 1)
+            }
+            .filter { it.first.isNotBlank() && it.second.isNotBlank() }
+
+    fun setPlaces(c: Context, list: List<Pair<String, String>>) {
+        val raw = list.take(8).joinToString("\n") { (name, addr) ->
+            name.replace('\t', ' ').replace('\n', ' ').trim() + "\t" +
+                addr.replace('\t', ' ').replace('\n', ' ').trim()
+        }
+        p(c).edit().putString("saved_places", raw).apply()
+    }
 }

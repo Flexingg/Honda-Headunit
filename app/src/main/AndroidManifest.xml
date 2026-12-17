@@ -30,6 +30,7 @@
 
         <activity android:name=".AppsActivity" android:screenOrientation="sensorLandscape" />
         <activity android:name=".StatsActivity" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".HudActivity" android:screenOrientation="sensorLandscape" />
         <activity android:name=".SettingsActivity" android:screenOrientation="sensorLandscape" />
 
         <!-- Diagnostic recon, see docs/HACKING.md. Launched via

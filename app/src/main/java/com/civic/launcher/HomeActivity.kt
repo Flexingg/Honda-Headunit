@@ -1,6 +1,7 @@
 package com.civic.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -45,8 +47,14 @@ class HomeActivity : Activity() {
     private val carListener: (CarData) -> Unit = { d ->
         speed.text = CarBus.speed(this, d)
         speedUnit.text = " " + CarBus.speedUnit(this)
-        carLine.text = "${CarBus.temp(this, d.coolantC)} coolant  ·  " +
-            (if (d.volts.isNaN()) "--" else "%.1fV".format(d.volts))
+        if (d.alerts.isNotEmpty()) {
+            carLine.text = "⚠ " + d.alerts.first()
+            carLine.setTextColor(0xFFFFD43B.toInt())
+        } else {
+            carLine.text = "${CarBus.temp(this, d.coolantC)} coolant  ·  " +
+                (if (d.volts.isNaN()) "--" else "%.1fV".format(d.volts))
+            carLine.setTextColor(0xFFFFFFFF.toInt())
+        }
         obdState.text = d.state
     }
 
@@ -64,11 +72,18 @@ class HomeActivity : Activity() {
     }
 
     private var themeId = -1
+    private var lastWallpaper: String? = null
+    private var resumedOnce = false
 
     override fun onResume() {
         super.onResume()
-        if (themeId != -1 && themeId != Prefs.theme(this)) { recreate(); return }
+        val curWallpaper = Prefs.wallpaperPath(this)
+        if (resumedOnce && (themeId != Prefs.theme(this) || lastWallpaper != curWallpaper)) {
+            recreate(); return
+        }
+        resumedOnce = true
         themeId = Prefs.theme(this)
+        lastWallpaper = curWallpaper
         NightMode.apply(this, nightScrim)
         nightBtn.text = NightMode.glyph(this)
         speedUnit.text = " " + CarBus.speedUnit(this)
@@ -186,15 +201,32 @@ class HomeActivity : Activity() {
         val mapsCard = glass(col(
             text("MAPS", 11f, 0.5f), text("Where to?", 24f, face = MEDIUM),
             View(this).weight(1f, false),
-            row(chip("⌂  Home") { navigate(Prefs.home(this)) }, chip("◼  Work") { navigate(Prefs.work(this)) })
+            row(
+                chip("⌂  Home") { navigate(Prefs.home(this)) },
+                chip("◼  Work") { navigate(Prefs.work(this)) },
+                chip("★  Places") { showPlaces() }
+            )
         ), 16) { openMaps() }
 
         speed = text("--", 34f, face = LIGHT)
         speedUnit = text(" " + CarBus.speedUnit(this), 13f, 0.6f)
         carLine = text("", 12f, 0.7f)
-        val carCard = glass(col(text("CAR", 11f, 0.5f),
+        val hudTag = GlassView(this, 10f).apply {
+            pressable = true; isClickable = true
+            setOnClickListener { startActivity(Intent(this@HomeActivity, HudActivity::class.java)) }
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            addView(text("HUD ▸", 10f, 0.9f, face = MEDIUM))
+            layoutParams = LinearLayout.LayoutParams(-2, -2)
+        }
+        val carHeader = row(text("CAR", 11f, 0.5f).weight(1f), hudTag, gravity = Gravity.CENTER_VERTICAL)
+        val carCard = glass(col(carHeader,
             row(speed, speedUnit, gravity = Gravity.BOTTOM), carLine), 14) {
             startActivity(Intent(this, StatsActivity::class.java))
+        }.apply {
+            setOnLongClickListener {
+                startActivity(Intent(this@HomeActivity, HudActivity::class.java))
+                true
+            }
         }
         val appsCard = glass(col(text("⋮⋮", 30f), text("Apps", 14f, 0.8f), gravity = Gravity.CENTER), 12) {
             startActivity(Intent(this, AppsActivity::class.java))
@@ -222,9 +254,40 @@ class HomeActivity : Activity() {
 
     private fun chip(label: String, onClick: () -> Unit) = GlassView(this, 18f).apply {
         pressable = true; isClickable = true; setOnClickListener { onClick() }
-        setPadding(dp(16), dp(8), dp(16), dp(8))
-        addView(text(label, 14f))
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        addView(text(label, 13f))
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) }
+    }
+
+    private fun showPlaces() {
+        val places = Prefs.places(this)
+        val labels = places.map { "${it.first}  (${it.second})" }.toTypedArray() + arrayOf("+ Add saved place…")
+        AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Saved places")
+            .setItems(labels) { _, i ->
+                if (i < places.size) navigate(places[i].second)
+                else promptAddPlace()
+            }
+            .show()
+    }
+
+    private fun promptAddPlace() {
+        val nameEdit = EditText(this).apply { hint = "Label (e.g. Gas, Gym, Coffee)" }
+        val addrEdit = EditText(this).apply { hint = "Address or search query" }
+        val box = col(nameEdit, addrEdit).apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Add saved place")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val name = nameEdit.text.toString().trim()
+                val addr = addrEdit.text.toString().trim()
+                if (name.isNotBlank() && addr.isNotBlank()) {
+                    Prefs.setPlaces(this, Prefs.places(this) + (name to addr))
+                    Toast.makeText(this, "Saved $name", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun navigate(addr: String) {
