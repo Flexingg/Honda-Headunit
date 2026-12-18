@@ -9,8 +9,9 @@ object Motion {
         else 35f + 220f * kmh / (kmh + 40f)
 
     fun frame(degrees: Float): Int {
-        val step = (kotlin.math.abs(degrees) / 10f).roundToInt() % 36
-        return if (degrees < 0f) (36 - step) % 36 else step
+        val signed = ((degrees % 360f + 540f) % 360f) - 180f
+        val step = (kotlin.math.abs(signed) / 10f).roundToInt()
+        return if (signed < 0f) (36 - step) % 36 else step
     }
     fun cell(frame: Int) = minOf(frame, 36 - frame)
 }
