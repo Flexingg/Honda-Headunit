@@ -38,8 +38,8 @@ class HomeActivity : Activity() {
     private lateinit var sideGap: View
     private lateinit var middleGap: View
     private lateinit var maps: View
-    private lateinit var music: View
-    private lateinit var transportRow: View
+    private lateinit var music: Sleeve
+    private lateinit var carArt: StudioCar
     private lateinit var briefGuide: View
     private lateinit var fullGuide: android.widget.ScrollView
     private lateinit var guideHeading: TextView
@@ -48,11 +48,6 @@ class HomeActivity : Activity() {
     private lateinit var bottomGap: View
     private lateinit var clock: TextView
     private lateinit var date: TextView
-    private lateinit var cover: ImageView
-    private lateinit var title: TextView
-    private lateinit var artist: TextView
-    private lateinit var playBtn: Transport
-    private lateinit var timeline: Timeline
     private lateinit var rpm: TextView
     private lateinit var rpmBar: RpmBarView
     private lateinit var speed: TextView
@@ -68,6 +63,7 @@ class HomeActivity : Activity() {
     private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
     private fun showNative() {
         val data = nativeData
+        carArt.speed(data.speed)
         speed.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
         obdState.text = data.source
         carLine.setTextColor(0xFFBCD0E5.toInt())
@@ -87,6 +83,7 @@ class HomeActivity : Activity() {
         rpmBar.visibility = View.VISIBLE
         obdState.text = d.state
         val connected = d.state == "OBD connected" || d.state == "OBD Simulator"
+        carArt.speed(if (connected) d.speedKmh else null)
         val revs = if (connected) d.rpm else Float.NaN
         rpmBar.setRpm(revs)
         rpm.text = if (revs.isNaN()) "-- RPM" else "${revs.toInt()} RPM"
@@ -153,6 +150,8 @@ class HomeActivity : Activity() {
     override fun onPause() {
         content.removeCallbacks(expirePause)
         CompanionLink.onGuidance = null
+        carArt.speed(null)
+        carArt.reset()
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
@@ -188,7 +187,7 @@ class HomeActivity : Activity() {
         top.visible(!full)
         focusBar.visible(full)
         focusTitle.text = when (layout.focus) {
-            Panel.CAR -> "Vehicle"
+            Panel.CAR -> "Swipe car while parked  •  Tap to reset"
             Panel.MAPS -> "Google Maps   /   Guidance"
             Panel.MUSIC -> "Now playing"
             null -> ""
@@ -219,16 +218,8 @@ class HomeActivity : Activity() {
         navDetail.maxLines = if (layout.stacked) 2 else 4
 
         val largePlayer = layout.focus == Panel.MUSIC
-        val single = layout.music && !layout.stacked
-        title.resize(if (largePlayer) 34 else if (single) 22 else 20)
-        artist.resize(if (largePlayer) 23 else if (single) 17 else 15)
-        title.maxLines = if (single) 2 else 1
-        artist.maxLines = if (single) 2 else 1
-        cover.layoutParams = LinearLayout.LayoutParams(
-            px(if (largePlayer) 268 else if (single) 116 else 64), -1
-        ).apply { rightMargin = px(if (largePlayer) 26 else 12) }
-        timeline.band(if (largePlayer) 64 else if (single) 52 else 42)
-        transportRow.band(if (largePlayer) 80 else if (single) 60 else 48)
+        music.format(largePlayer,layout.stacked)
+        carArt.expanded = layout.focus == Panel.CAR
     }
 
     private fun navigationMenu() {
@@ -268,12 +259,7 @@ class HomeActivity : Activity() {
     }
 
     private fun showTrack(t: MediaBridge.Track) {
-        if (title.text.toString() != t.title) title.text = t.title
-        if (artist.text.toString() != t.artist) artist.text = t.artist
-        if (cover.tag !== t.art) { cover.setImageBitmap(t.art); cover.tag = t.art }
-        cover.visibility = if (t.art == null) View.GONE else View.VISIBLE
-        playBtn.playing = t.playing
-        timeline.bind(t)
+        music.bind(t)
         val now = android.os.SystemClock.elapsedRealtime()
         dashboard.playback(t.playing, t !== MediaBridge.empty, now)
         content.removeCallbacks(expirePause)
@@ -393,10 +379,12 @@ class HomeActivity : Activity() {
             if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
         }
         obdState = label("", 14, muted).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        val carArt = ImageView(this).apply {
-            setImageResource(mode.artwork)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = mode.title
+        carArt = StudioCar(this,mode).apply {
+            setOnClickListener { if (expanded) reset() else this@HomeActivity.focus(Panel.CAR) }
+            setOnLongClickListener {
+                startActivity(Intent(this@HomeActivity,HudActivity::class.java))
+                true
+            }
         }
         speed = label("--", 69).apply {
             gravity = Gravity.CENTER
@@ -445,20 +433,7 @@ class HomeActivity : Activity() {
             focus(Panel.MAPS)
         }
 
-        title = label("", 20).apply { setSingleLine(false) }
-        artist = label("", 15, muted).apply { setSingleLine(false) }
-        cover = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(px(64), -1).apply { rightMargin = px(12) }
-        }
-        playBtn = Transport(this, 0, blue) { MediaBridge.playPause(this) }
-        timeline = Timeline(this, blue, true)
-        transportRow = row(Transport(this, -1, blue) { MediaBridge.prev(this) }.weight(1f),
-            playBtn.weight(1f), Transport(this, 1, blue) { MediaBridge.next(this) }.weight(1f)).band(48)
-        music = panel(col(
-            row(cover, col(title, artist, gravity = Gravity.CENTER_VERTICAL).weight(1f)).weight(1f, false),
-            timeline.band(42), transportRow
-        )) { focus(Panel.MUSIC) }
+        music = Sleeve(this,blue) { focus(Panel.MUSIC) }
 
         middleGap = View(this).band(6)
         side = col(maps.weight(1f, false), middleGap, music.weight(1.5f, false))

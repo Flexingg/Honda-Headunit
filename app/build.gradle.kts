@@ -14,8 +14,8 @@ android {
         applicationId = "com.civic.launcher"
         minSdk = 17          // Honda Display Audio = Android 4.2.2
         targetSdk = 22       // install-time permissions, no runtime prompts
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     buildTypes {

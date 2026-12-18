@@ -7,7 +7,7 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /** Position is authoritative on the phone. Only send a seek on release. */
-class Timeline(c: Context, private val accent: Int, private val interactive: Boolean) : View(c) {
+class Timeline(c: Context, var accent: Int, private val interactive: Boolean) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var current: MediaBridge.Track? = null
     private var preview: Long? = null
@@ -30,13 +30,13 @@ class Timeline(c: Context, private val accent: Int, private val interactive: Boo
         val x = inset + (end - inset) * value / t.duration
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeWidth = 5f * scale
-        paint.color = 0xff34485e.toInt()
+        paint.color = 0x40ffffff
         c.drawLine(inset,y,end,y,paint)
         paint.color = accent
         c.drawLine(inset,y,x,y,paint)
         if (interactive && t.seekable) c.drawCircle(x,y,(if (preview == null) 6f else 9f)*scale,paint)
         paint.color = Color.WHITE
-        paint.textSize = 13f * scale
+        paint.textSize = (if (height > 58*scale) 16f else 13f) * scale
         paint.textAlign = Paint.Align.LEFT
         c.drawText(time(value),0f,y+4f*scale,paint)
         paint.textAlign = Paint.Align.RIGHT
@@ -68,7 +68,7 @@ class Timeline(c: Context, private val accent: Int, private val interactive: Boo
     override fun performClick(): Boolean { super.performClick(); return true }
 }
 
-class Transport(c: Context, private val direction: Int, private val accent: Int, action: () -> Unit) : View(c) {
+class Transport(c: Context, private val direction: Int, var accent: Int, action: () -> Unit) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val triangle = Path()
     var playing = false
@@ -83,8 +83,8 @@ class Transport(c: Context, private val direction: Int, private val accent: Int,
         c.translate(width/2f,height/2f)
         val u = minOf(width,height)/48f
         c.scale(if (direction < 0) -u else u,u)
-        paint.color = if (main) accent else 0xff20344a.toInt()
-        c.drawCircle(0f,0f,if (isPressed || isFocused) 17f else if (main) 23f else 20f,paint)
+        paint.color = if (main) accent else 0x16ffffff
+        c.drawCircle(0f,0f,if (isPressed || isFocused) 17f else if (main) 23f else 19f,paint)
         paint.color = if (main) Color.BLACK else Color.WHITE
         if (main && playing) {
             c.drawRect(-7f,-9f,-2f,9f,paint)

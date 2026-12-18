@@ -1,5 +1,11 @@
 # Civic Launcher
 
+## Launcher 1.6 • music and turntable
+
+Update the launcher only if you already use Companion 1.1. The player pulls an accent from the cover and uses a record graphic if the session has no artwork. The large view places the cover beside the controls. Timeline and seek availability still follow the phone session.
+
+While parked, expand the car and drag horizontally across the artwork. Tap to restore the original view. The 36-angle turntable uses stylized illustrations mirrored across the two sides. Regenerate the atlases with Pillow by running tools/studio.py and copying the three WebPs into drawable-nodpi with the studio_ prefix. The dashboard uses the original artwork with rotating rims above a 3 km/h noise threshold. Wheel rotation is decorative and speed-limited. A moving reading exits turntable mode. Missing speed cannot establish whether the car is parked.
+
 ## Launcher 1.5 • expandable dashboard
 
 This update works with Civic Companion 1.1 and keeps the existing Bluetooth format. Only the head-unit launcher needs updating from 1.4.
