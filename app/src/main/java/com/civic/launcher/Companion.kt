@@ -1,4 +1,5 @@
 package com.civic.launcher
+import com.civic.shared.Artwork
 
 import android.app.*
 import android.bluetooth.*
@@ -6,7 +7,10 @@ import android.content.Context
 import android.os.*
 import android.view.KeyEvent
 import android.widget.Toast
-import com.civic.shared.CivicWire
+import com.civic.shared.*
+import com.civic.discovery.ReportLink
+import android.graphics.BitmapFactory
+import java.util.concurrent.atomic.AtomicReference
 import java.io.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -23,10 +27,43 @@ object CompanionLink {
         private set
     var track: MediaBridge.Track? = null
         private set
+    @Volatile var wantPreview = false
+    var previewLive = false
+        private set
+    var picture: android.graphics.Bitmap? = null
+        private set
+    var drive = DriveInfo()
+        private set
+    var onReply: ((Reply)->Unit)?=null
+    var onBands: ((ByteArray)->Unit)?=null
+    private val extra=AtomicReference("")
+    fun request(action:String):Boolean = status=="Phone connected" && extra.compareAndSet("",action)
+    private val destination = AtomicReference("")
+    fun route(address: String): Boolean {
+        if (status != "Phone connected" || address.length !in 1..240) return false
+        return destination.compareAndSet("",address)
+    }
     var guidance: Pair<String, String>? = null
         private set
+    @Volatile var onQueue: ((UpNext) -> Unit)? = null
     var onGuidance: (() -> Unit)? = null
     private val command = AtomicInteger()
+    private val seek = AtomicReference<Pair<Int, Long>?>(null)
+    private val transfer = AtomicReference<Transfer?>(null)
+    private var lastFrame = 0L
+
+    fun seekTo(generation: Int, ms: Long) {
+        if (track?.generation == generation && track?.seekable == true) seek.set(generation to ms)
+    }
+
+    private fun queue(text: String): String {
+        if (status != "Phone connected") return "Connect Civic Companion first"
+        val bytes = text.toByteArray()
+        if (bytes.size > Transfer.MAX) return "Report too large • use Save TXT"
+        if (!transfer.compareAndSet(null, Transfer(bytes))) return "Already sending"
+        ReportLink.status = "Sending to phone…"
+        return ReportLink.status
+    }
     private fun prefs(c: Context) = c.getSharedPreferences("companion", 0)
 
     fun choose(a: Activity) {
@@ -49,6 +86,8 @@ object CompanionLink {
     }
 
     fun start(c: Context) {
+        ReportLink.send = ::queue
+        ReportLink.gps = { speed?.takeIf { SystemClock.elapsedRealtime() - lastFrame < 1800L } }
         if (worker != null) return
         val address = prefs(c).getString("peer", null) ?: return
         status = "Waiting for selected phone"
@@ -59,6 +98,7 @@ object CompanionLink {
 
     fun send(code: Int): Boolean {
         if (track == null) return false
+        seek.set(null)
         command.set(when (code) {
             KeyEvent.KEYCODE_MEDIA_NEXT -> CivicWire.NEXT
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CivicWire.PREVIOUS
@@ -68,11 +108,20 @@ object CompanionLink {
     }
 
     private fun clear(message: String) {
+        onQueue?.invoke(UpNext("Phone disconnected"))
         status = message
         speed = null
         battery = null
         command.set(0)
+        seek.set(null)
+        if (transfer.getAndSet(null) != null) ReportLink.status = "Transfer interrupted • resend"
         track = null
+        extra.set("")
+        onBands?.invoke(ByteArray(0))
+        destination.set("")
+        previewLive = false
+        picture = null
+        drive = DriveInfo()
         guidance = null
         onGuidance?.invoke()
         MediaBridge.listener?.invoke(MediaBridge.last)
@@ -115,6 +164,8 @@ object CompanionLink {
         private fun read(client: BluetoothSocket) {
             val input = DataInputStream(client.inputStream)
             val output = DataOutputStream(client.outputStream)
+            var album: android.graphics.Bitmap? = null
+            var previous = -1
             val timeout = Runnable { runCatching { client.close() } }
             ui.postDelayed(timeout, 5000)
             try {
@@ -131,19 +182,71 @@ object CompanionLink {
                     val turn = input.readUTF().take(150)
                     val subtitle = input.readUTF().take(180)
                     val guide = if (turn.isBlank()) null else turn to subtitle
-                    output.writeByte(command.getAndSet(0))
+                    val generation = input.readInt()
+                    val duration = input.readLong().coerceIn(0L, 604800000L)
+                    val position = input.readLong().coerceIn(-1L, duration)
+                    val allowSeek = input.readBoolean()
+                    val size = input.readInt()
+                    if (size !in 0..Artwork.MAX_BYTES) throw IOException("Invalid art size")
+                    if (previous != generation) { previous = generation; album = null }
+                    if (size > 0) {
+                        val jpeg = ByteArray(size)
+                        input.readFully(jpeg)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(jpeg, 0, size, bounds)
+                        if (Artwork.fits(bounds.outWidth,bounds.outHeight))
+                            album = BitmapFactory.decodeByteArray(jpeg, 0, size)
+                    }
+                    val cover = album
+                    val confirmed = input.readBoolean()
+                    val queue = if (input.readBoolean()) UpNext.read(input) else null
+                    val info = DriveInfo.read(input)
+                    val preview = PreviewFrame.read(input)
+                    val newImage = if (wantPreview && preview != null && preview.isNotEmpty()) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(preview,0,preview.size,bounds)
+                        if (bounds.outWidth != 480 || bounds.outHeight != 480) throw IOException("Bad map size")
+                        BitmapFactory.decodeByteArray(preview,0,preview.size)
+                    } else null
+                    val response=if(input.readBoolean()) Reply.read(input) else null
+                    val count=input.readUnsignedByte()
+                    if(count!=0 && count!=16) throw IOException()
+                    val bands=ByteArray(count).also { input.readFully(it) }
+                    val requested = seek.getAndSet(null)
+                    val operation = if (requested != null) CivicWire.SEEK else command.getAndSet(0)
+                    output.writeByte(operation)
+                    output.writeInt(requested?.first ?: if (operation == CivicWire.NONE) Artwork.REQUEST else 0)
+                    output.writeLong(requested?.second ?: 0L)
+                    val packet = transfer.get()
+                    if (confirmed && packet?.complete == true && transfer.compareAndSet(packet, null)) {
+                        update { ReportLink.status = "Saved on phone" }
+                    }
+                    if (packet == null || packet.complete) output.writeInt(0) else packet.write(output)
+                    output.writeBoolean(onQueue != null)
+                    output.writeBoolean(wantPreview)
+                    output.writeUTF(destination.getAndSet(""))
+                    output.writeUTF(extra.getAndSet(""))
                     output.flush()
                     ui.removeCallbacks(timeout)
                     ui.postDelayed(timeout, 5000)
                     update {
+                        if(response!=null) onReply?.invoke(response)
+                        onBands?.invoke(bands)
+                        if (queue != null) onQueue?.invoke(queue)
                         status = "Phone connected"
                         battery = level
-                        if (guide != guidance) {
+                        val live = preview != null
+                        val changed = live != previewLive || newImage != null || (!wantPreview && picture != null)
+                        previewLive = live
+                        if (!live || !wantPreview) picture = null else if (newImage != null) picture = newImage
+                        if (guide != guidance || drive != info || changed) {
+                            drive = info
                             guidance = guide
                             onGuidance?.invoke()
                         }
                         speed = kmh
-                        val next = if (session) MediaBridge.Track(title.ifBlank { "Phone music" }, artist, playing) else null
+                        lastFrame = SystemClock.elapsedRealtime()
+                        val next = if (session) MediaBridge.Track(title.ifBlank { "Phone music" }, artist, playing, duration, position, allowSeek, generation, cover) else null
                         if (next != track) {
                             track = next
                             MediaBridge.listener?.invoke(next ?: MediaBridge.last)

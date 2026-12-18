@@ -1,5 +1,10 @@
 package com.civic.launcher
 
+import com.civic.shared.Dashboard
+import com.civic.shared.DashboardState
+import com.civic.shared.Panel
+import com.civic.shared.NavMode
+import com.civic.shared.Maneuver
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -7,7 +12,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -24,12 +28,36 @@ import java.util.Locale
 class HomeActivity : Activity() {
     private lateinit var navTitle: TextView
     private lateinit var navDetail: TextView
-    private lateinit var shortcutsRow: View
+    private val options by lazy { getSharedPreferences("dashboard",0) }
+    private val navMode get() = NavMode.values().getOrNull(options.getInt("nav",0)) ?: NavMode.MINIMAL
+    private lateinit var banner: View
+    private lateinit var instruction: TextView
+    private lateinit var secondary: TextView
+    private lateinit var arrow: TextView
+    private lateinit var bannerClock: TextView
+    private val dashboard = DashboardState()
+    private var rendered: Dashboard? = null
+    private val expirePause = Runnable { renderLayout() }
+    private lateinit var top: View
+    private lateinit var focusBar: View
+    private lateinit var focusClock: TextView
+    private lateinit var focusTitle: TextView
+    private lateinit var cluster: View
+    private lateinit var side: View
+    private lateinit var sideGap: View
+    private lateinit var middleGap: View
+    private lateinit var maps: View
+    private lateinit var music: Sleeve
+    private lateinit var carArt: StudioCar
+    private lateinit var briefGuide: View
+    private lateinit var mapImage: ImageView
+    private lateinit var fullGuide: android.widget.ScrollView
+    private lateinit var guideHeading: TextView
+    private lateinit var guideBody: TextView
+    private lateinit var shortcuts: View
+    private lateinit var bottomGap: View
     private lateinit var clock: TextView
     private lateinit var date: TextView
-    private lateinit var title: TextView
-    private lateinit var artist: TextView
-    private lateinit var playBtn: TextView
     private lateinit var rpm: TextView
     private lateinit var rpmBar: RpmBarView
     private lateinit var speed: TextView
@@ -42,15 +70,86 @@ class HomeActivity : Activity() {
     private var lastPinnedKey = ""
     private val content by lazy { build() }
 
+    private lateinit var gauges:Instruments
+    private lateinit var gaugeKey:TextView
+    private lateinit var carBody:View
+    private lateinit var scenery:Horizon
+    private lateinit var routeLine:android.widget.ProgressBar
+    private lateinit var tripLine:android.widget.ProgressBar
+    private val progress=com.civic.shared.RouteProgress()
+    private var percent:Int?=null
+    private var accent=0
+    private lateinit var badgeText:TextView
+    private fun instrumentPanel() {
+        val full=rendered?.focus==Panel.CAR
+        val active=full && options.getBoolean("gauges",false)
+        gaugeKey.visible(full)
+        gaugeKey.text=if(active) "Car" else "Dials"
+        gauges.visible(active)
+        carBody.visible(!active)
+        gauges.speed=speed.text.toString()
+        gauges.unit=speedUnit.text.toString().trim()
+        gauges.source=obdState.text.toString()
+        val miles=options.getBoolean("miles",false)
+        val trip=CompanionLink.drive.trip.substringBefore(" mi").takeIf { it.toFloatOrNull()!=null }
+        val battery=CompanionLink.battery?.toString()
+        val useTrip=trip!=null && (miles || battery==null)
+        gauges.leftLabel=if(useTrip) "TRIP MI" else "PHONE %"
+        gauges.left=(if(useTrip) trip else battery).orEmpty()
+        val revs=rpm.text.toString().takeIf { it.endsWith(" RPM") }?.substringBefore(" ")?.toIntOrNull()
+        val useRevs=revs!=null && (options.getBoolean("revs",false) || percent==null)
+        gauges.rightLabel=when { useRevs -> "RPM"; percent!=null -> "ROUTE %"; else -> "TIME" }
+        gauges.right=if(useRevs) revs.toString() else percent?.toString() ?: clock.text.toString()
+        gauges.invalidate()
+    }
+    private fun appearance(t:MediaBridge.Track?=CompanionLink.track) {
+        val tone=if(options.getBoolean("album",false) && t?.art!=null) music.tone else mode.accent
+        if(tone==accent)return
+        accent=tone
+        gauges.accent=tone
+        gauges.invalidate()
+        for(v in listOf(badgeText,arrow,guideHeading)) v.setTextColor(tone)
+        if(mode==DisplayMode.RACE) speed.setTextColor(tone)
+        for (section in listOf(shortcuts,top,focusBar)) {
+            val group=section as android.view.ViewGroup
+            for(i in 0 until group.childCount) (group.getChildAt(i) as? TextView)?.let { v ->
+                if(v.isClickable || v===focusTitle) v.setTextColor(-1)
+            }
+        }
+        val panelColor=if(options.getBoolean("album",false)) android.graphics.Color.rgb(
+            android.graphics.Color.red(tone)/10,android.graphics.Color.green(tone)/10,android.graphics.Color.blue(tone)/10) else mode.panel
+        cluster.background=mode.surface(panelColor,px(1).coerceAtLeast(1))
+        maps.background=mode.surface(panelColor,px(1).coerceAtLeast(1))
+    }
+    private fun optionsDialog() {
+        val names=arrayOf("Startup lights and dial sweep","Dynamic skyline","Match dashboard to album","Show RPM on right dial","Show trip miles on left dial")
+        val keys=arrayOf("welcome","sky","album","revs","miles")
+        AlertDialog.Builder(this).setTitle("Appearance").setMultiChoiceItems(names,
+            BooleanArray(keys.size){options.getBoolean(keys[it],it==0)}) { _,i,checked ->
+                options.edit().putBoolean(keys[i],checked).apply()
+                scenery.visible(options.getBoolean("sky",false))
+                scenery.refresh()
+                accent=0
+                appearance()
+                instrumentPanel()
+            }.setPositiveButton("Done",null).show()
+    }
     private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
     private fun showNative() {
         val data = nativeData
+        carArt.speed(data.speed)
         speed.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
         obdState.text = data.source
         carLine.setTextColor(0xFFBCD0E5.toInt())
         carLine.text = data.detail
         rpmBar.visibility = View.GONE
-        rpm.text = "Course   ${data.heading}       Altitude   ${data.altitude}"
+        val trip = CompanionLink.drive.trip
+        rpm.text = if (options.getBoolean("trip",true) && trip.isNotEmpty()) trip else
+            listOf("Course" to data.heading,"Altitude" to data.altitude)
+                .filter { it.second.any { ch -> ch.isLetterOrDigit() } }
+                .joinToString("     ") { it.first+"  "+it.second }
+        (rpm.parent as View).visible(rpm.text.isNotBlank())
+        instrumentPanel()
     }
 
     private val tick = object : BroadcastReceiver() {
@@ -64,16 +163,21 @@ class HomeActivity : Activity() {
         rpmBar.visibility = View.VISIBLE
         obdState.text = d.state
         val connected = d.state == "OBD connected" || d.state == "OBD Simulator"
+        carArt.speed(if (connected) d.speedKmh else null)
         val revs = if (connected) d.rpm else Float.NaN
         rpmBar.setRpm(revs)
+        (rpm.parent as View).visible(true)
         rpm.text = if (revs.isNaN()) "-- RPM" else "${revs.toInt()} RPM"
+        instrumentPanel()
         if (!connected) {
             speed.text = "--"
+            instrumentPanel()
             carLine.text = "Car stats unavailable"
             carLine.setTextColor(0xFFBCD0E5.toInt())
             return@listener
         }
         speed.text = CarBus.speed(this, d)
+        instrumentPanel()
         speedUnit.text = " " + CarBus.speedUnit(this)
         if (d.alerts.isNotEmpty()) {
             carLine.text = "⚠ " + d.alerts.first()
@@ -90,8 +194,16 @@ class HomeActivity : Activity() {
         MediaBridge.register(this)
         if (!NativeData.enabled(this)) startService(Intent(this, ObdService::class.java))
         nightScrim = glassScreen(content)
+        if(b==null && !welcomed && options.getBoolean("welcome",true)) {
+            welcomed=true
+            val intro=Welcome(this,mode)
+            intro.setOnClickListener { intro.visibility=View.GONE }
+            addContentView(intro,android.view.ViewGroup.LayoutParams(-1,-1))
+            intro.postDelayed({ intro.visibility=View.GONE },1450)
+        }
     }
 
+    companion object { private var welcomed=false }
     private val mode by lazy { Prefs.displayMode(this) }
     private var themeId = -1
     private var lastWallpaper: String? = null
@@ -117,6 +229,8 @@ class HomeActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
+        CompanionLink.onReply = ::reply
+        CompanionLink.onBands = music::spectrum
         CompanionLink.onGuidance = ::showGuide
         showGuide()
         MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
@@ -128,36 +242,206 @@ class HomeActivity : Activity() {
     }
 
     override fun onPause() {
+        content.removeCallbacks(expirePause)
+        CompanionLink.wantPreview = false
+        CompanionLink.onReply = null
+        CompanionLink.onBands = null
+        music.spectrum(ByteArray(0))
         CompanionLink.onGuidance = null
+        carArt.speed(null)
+        queueDialog?.dismiss()
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
     }
 
-    override fun onBackPressed() { /* launcher: swallow */ }
+    override fun onBackPressed() {
+        if (rendered?.full == true) focus(null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        focus(null)
+    }
+
+    private fun focus(panel: Panel?) {
+        dashboard.open(panel)
+        renderLayout()
+    }
+
+    private fun View.visible(show: Boolean) {
+        visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun TextView.resize(size: Int) {
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * scale)
+    }
+
+    private fun renderLayout() {
+        val layout = dashboard.layout(android.os.SystemClock.elapsedRealtime())
+        if (layout == rendered) return
+        rendered = layout
+        val full = layout.full
+        top.visible(!full && !layout.banner)
+        banner.visible(layout.banner)
+        focusBar.visible(full)
+        focusTitle.text = when (layout.focus) {
+            Panel.CAR -> "Vehicle"
+            Panel.MAPS -> "Route guidance"
+            Panel.MUSIC -> "Music"
+            null -> ""
+        }
+        shortcuts.visible(!full)
+        bottomGap.visible(!full)
+        dock.visible(!full && dock.childCount > 0)
+
+        cluster.visible(layout.car)
+        side.visible(layout.side)
+        sideGap.visible(layout.side && layout.car)
+        middleGap.visible(layout.stacked)
+        maps.visible(layout.maps)
+        music.visible(layout.music)
+
+        instrumentPanel()
+        val wideCar = !layout.side
+        speed.resize(if (wideCar) 108 else 69)
+        speedUnit.resize(if (wideCar) 23 else 16)
+        carLine.resize(if (wideCar) 21 else 16)
+        rpm.resize(if (wideCar) 20 else 16)
+
+        val largeGuide = layout.focus == Panel.MAPS
+        briefGuide.visible(!largeGuide)
+        updateImage(largeGuide)
+        fullGuide.visible(largeGuide)
+        navTitle.resize(if (layout.stacked) 19 else 26)
+        navDetail.resize(if (layout.stacked) 15 else 19)
+        navTitle.maxLines = if (layout.stacked) 2 else 4
+        navDetail.maxLines = if (layout.stacked) 2 else 4
+
+        val largePlayer = layout.focus == Panel.MUSIC
+        music.format(largePlayer,layout.stacked)
+        queueKey.visible(largePlayer)
+        listsKey.visible(largePlayer)
+        saveKey.visible(largePlayer)
+        if (!largePlayer) queueDialog?.dismiss()
+    }
+
+    private fun modeMenu() {
+        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf("Vehicle style","Wireless update","Appearance")) { _,i ->
+            when(i) { 0 -> chooseDisplayMode { recreate() }; 1 -> Wireless.listen(this); else -> optionsDialog() }
+        }.show()
+    }
+
+    private fun navOptions() {
+        AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Show guidance on Honda")
+            .setSingleChoiceItems(NavMode.values().map { it.label }.toTypedArray(),navMode.ordinal) { dialog,i ->
+                options.edit().putInt("nav",i).apply()
+                dialog.dismiss()
+                showGuide()
+            }.show()
+    }
+
+    private fun layoutOptions() {
+        val choices = arrayOf("Balanced","Larger car","Larger music & maps","Media on the left")
+        AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Dashboard layout")
+            .setSingleChoiceItems(choices,options.getInt("layout",0)) { dialog,i ->
+                options.edit().putInt("layout",i).apply()
+                dialog.dismiss()
+                recreate()
+            }.show()
+    }
+
+    private fun driveInfo() {
+        val d = CompanionLink.drive
+        AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Phone trip & weather")
+            .setMessage(d.trip.ifBlank { "Enable trip recording and GPS in Companion." } + "\n\n" +
+                d.weather.ifBlank { "Choose a destination town in Companion." })
+            .setPositiveButton("Close",null).show()
+    }
+
+    private fun navigationMenu() {
+        AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Navigation")
+            .setItems(arrayOf("Guidance   /   "+navMode.label, "Dashboard layout", "Trip & destination weather",
+                if (options.getBoolean("trip",true)) "Show course and altitude" else "Show phone trip in car panel",
+                "Open maps app on Honda", "Home", "Work", "Saved places")) { _, i ->
+                when (i) {
+                    0 -> navOptions()
+                    1 -> layoutOptions()
+                    2 -> driveInfo()
+                    3 -> options.edit().putBoolean("trip",!options.getBoolean("trip",true)).apply()
+                    4 -> openMaps()
+                    5 -> navigate(Prefs.home(this))
+                    6 -> navigate(Prefs.work(this))
+                    else -> showPlaces()
+                }
+            }.show()
+    }
+
+
 
     private fun updateClock() {
         val now = Date()
         clock.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
+        focusClock.text = clock.text
+        instrumentPanel()
+        bannerClock.text = clock.text
+        scenery.refresh()
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
     }
 
+    private fun updateImage(expanded: Boolean) {
+        val preview = expanded && CompanionLink.previewLive && navMode != NavMode.PHONE
+        CompanionLink.wantPreview = preview
+        mapImage.visible(preview)
+        mapImage.setImageBitmap(if (preview) CompanionLink.picture else null)
+        guideHeading.resize(if (preview) 24 else 36)
+        guideBody.resize(if (preview) 17 else 24)
+    }
+
     private fun showGuide() {
-        val guide = CompanionLink.guidance
-        navTitle.text = guide?.first ?: "NAVIGATION   /   Maps"
+        val guide = CompanionLink.guidance ?: if (CompanionLink.previewLive)
+            ("Map preview" to "Tap for the shared phone view") else null
+        val primary = guide?.first.orEmpty()
+        val detail = guide?.second.orEmpty()
+        scenery.refresh()
+        percent=progress.update(CompanionLink.drive.source,CompanionLink.guidance?.first.orEmpty(),detail)
+        for(line in listOf(routeLine,tripLine)) {
+            line.visible(percent!=null)
+            line.progress=percent ?: 0
+        }
+        instrumentPanel()
+        val icon = Maneuver.icon(primary+" "+detail)
+        arrow.visible(icon.isNotEmpty())
+        arrow.text = icon
+        instruction.text = primary
+        secondary.text = detail
+        secondary.visible(detail.isNotBlank())
+        navTitle.text = if (icon.isEmpty()) primary else "$icon  $primary"
         navDetail.text = guide?.second.orEmpty()
         navDetail.visibility = if (guide?.second.isNullOrBlank()) View.GONE else View.VISIBLE
-        shortcutsRow.visibility = if (guide == null) View.VISIBLE else View.GONE
+        val changed = guideHeading.text.toString() != guide?.first.orEmpty()
+        guideHeading.text = guide?.first.orEmpty()
+        val status = if (CompanionLink.previewLive) "Delayed preview  ·  Follow phone guidance" else ""
+        guideBody.text = listOf(if (CompanionLink.guidance == null) "" else detail,percent?.let { "$it% since guidance began" }.orEmpty(),status,CompanionLink.drive.source,CompanionLink.drive.weather)
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+        guideBody.visible(guideBody.text.isNotBlank())
+        if (changed) fullGuide.scrollTo(0, 0)
+        dashboard.guidance(!guide?.first.isNullOrBlank(),navMode)
+        renderLayout()
+        updateImage(rendered?.focus == Panel.MAPS)
     }
 
     private fun showTrack(t: MediaBridge.Track) {
-        title.text = t.title; artist.text = t.artist
-        playBtn.text = if (t.playing) "Pause" else "Play / II"
-    }
-
-    private fun adjustVolume(dir: Int) {
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+        music.bind(t)
+        refreshSleeve?.invoke(t)
+        appearance(t)
+        val now = android.os.SystemClock.elapsedRealtime()
+        dashboard.playback(t.playing, t !== MediaBridge.empty, now)
+        content.removeCallbacks(expirePause)
+        val delay = dashboard.remaining(now)
+        if (delay > 0) content.postDelayed(expirePause, delay)
+        renderLayout()
     }
 
     private fun toggleNightMode() {
@@ -195,7 +479,7 @@ class HomeActivity : Activity() {
             }
             dock.addView(item.weight(1f, true, 2))
         }
-        dock.visibility = if (dock.childCount > 0) View.VISIBLE else View.GONE
+        dock.visible(dock.childCount > 0 && rendered?.full != true)
     }
 
     // Scale against the landscape display, including units with a non-mdpi density.
@@ -223,7 +507,7 @@ class HomeActivity : Activity() {
 
     private fun key(caption: String, weight: Float = 1f, primary: Boolean = false,
                     action: () -> Unit): TextView {
-        val button = label(caption, 16)
+        val button = label(caption, 17)
         button.gravity = Gravity.CENTER
         button.background = android.graphics.drawable.StateListDrawable().apply {
             val active = android.graphics.drawable.ColorDrawable(0xFF1166CA.toInt())
@@ -244,6 +528,140 @@ class HomeActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, px(height))
     }
 
+    private fun phoneAction(action:String) {
+        Toast.makeText(this,if(CompanionLink.request(action)) "Request sent" else "Connect Companion or retry",Toast.LENGTH_SHORT).show()
+    }
+    private lateinit var listsKey:TextView
+    private lateinit var saveKey:TextView
+    private lateinit var queueKey:TextView
+    private var queueDialog: android.app.Dialog? = null
+    private var refreshSleeve: ((MediaBridge.Track) -> Unit)? = null
+
+    private fun reply(r:com.civic.shared.Reply) {
+        if(r.offset<0) { Toast.makeText(this,r.note,Toast.LENGTH_LONG).show(); return }
+        if(rendered?.focus!=Panel.MUSIC || queueDialog!=null) return
+        if(r.entries.isEmpty() && !r.more) { Toast.makeText(this,"No playlists found",Toast.LENGTH_LONG).show(); return }
+        library(r)
+    }
+
+    private fun openQueue() = library(null)
+
+    private fun library(page:com.civic.shared.Reply?) {
+        if(queueDialog!=null) return
+        val dialog=android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val muted=0xffbed0e2.toInt()
+        val tone=music.tone
+        val rows=col()
+        val scroll=android.widget.ScrollView(this).apply {
+            addView(rows)
+            isVerticalScrollBarEnabled=true
+        }
+        val title=label(if(page==null) "Up next" else "Spotify playlists",24).apply {
+            setPadding(px(18),0,0,0)
+        }
+        val header=row(key("Back",1.4f) { dialog.dismiss() },title.weight(4.2f))
+        if(page!=null) {
+            header.addView(label("Page "+(page.offset/20+1),16,muted).weight(1.3f))
+            fun navigate(offset:Int) {
+                dialog.dismiss()
+                phoneAction("list:"+offset)
+            }
+            if(page.offset>0) header.addView(key("Previous",1.35f) { navigate(page.offset-20) })
+            if(page.more) header.addView(key("Next",1.2f) { navigate(page.offset+20) })
+        }
+        val cover=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.CENTER_CROP
+            layoutParams=LinearLayout.LayoutParams(px(196),px(196)).apply {
+                gravity=Gravity.CENTER_HORIZONTAL
+                bottomMargin=px(14)
+            }
+        }
+        val state=label("",14,tone)
+        val track=label("",21).apply { setSingleLine(false); maxLines=2 }
+        val artist=label("",16,muted)
+        var last:MediaBridge.Track?=null
+        fun bind(t:MediaBridge.Track) {
+            if(last?.art!==t.art || last==null) {
+                cover.setImageBitmap(t.art)
+                cover.visible(t.art!=null)
+            }
+            if(last?.title!=t.title) track.text=t.title
+            if(last?.artist!=t.artist) artist.text=t.artist
+            if(last?.playing!=t.playing) state.text=if(t.playing) "NOW PLAYING" else "PAUSED"
+            last=t
+        }
+        refreshSleeve=::bind
+        bind(CompanionLink.track ?: MediaBridge.last)
+        val rail=col(cover,state.band(28),track,artist.band(30),gravity=Gravity.CENTER_VERTICAL).apply {
+            setPadding(px(16),0,px(16),0)
+            background=android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(android.graphics.Color.rgb(android.graphics.Color.red(tone)/3,
+                    android.graphics.Color.green(tone)/3,android.graphics.Color.blue(tone)/3),0xff101927.toInt())
+            ).apply { cornerRadius=px(18).toFloat() }
+        }
+        val pane=col(scroll.weight(1f,false)).apply { setPadding(px(12),0,0,0) }
+        val body=row(rail.weight(31f),pane.weight(69f)).apply { setPadding(0,px(12),0,0) }
+        val root=col(header.band(54),body.weight(1f,false)).apply {
+            setPadding(px(14),px(10),px(14),px(12))
+            setBackgroundColor(0xff070d17.toInt())
+        }
+        fun entry(n:Int,name:String,sub:String,action:(()->Unit)?=null) {
+            val primary=label(name,21)
+            val metadata=col(primary,gravity=Gravity.CENTER_VERTICAL)
+            if(sub.isNotBlank()) metadata.addView(label(sub,16,muted))
+            val number=label(n.toString().padStart(2,'0'),17,tone).apply { gravity=Gravity.CENTER }
+            val item=row(number.weight(1.25f),metadata.weight(8f)).apply {
+                setPadding(0,0,px(12),0)
+                background=mode.surface(if(action==null && n==1) 0xff203249.toInt() else 0xff101927.toInt(),0)
+                if(action!=null) {
+                    addView(label("›",30,tone).apply { gravity=Gravity.CENTER }.weight(.8f))
+                    setOnClickListener { action() }
+                }
+            }
+            rows.addView(item,LinearLayout.LayoutParams(-1,px(if(action==null) 74 else 60)).apply { bottomMargin=px(5) })
+        }
+        if(page!=null) {
+            page.entries.forEachIndexed { i,item ->
+                entry(page.offset+i+1,item.name,"") {
+                    if(pane.childCount>1) pane.removeViewAt(1)
+                    val prompt=label(item.name,20).apply { setSingleLine(false); maxLines=3 }
+                    val confirm=col(label("PLAY ON SPOTIFY?",15,tone).band(32),prompt,
+                        row(key("Cancel") { pane.removeViewAt(1); scroll.visible(true) },
+                            key("Play",1f,true) { dialog.dismiss(); phoneAction("play:"+item.id) }).band(60),
+                        gravity=Gravity.CENTER_VERTICAL)
+                    scroll.visible(false)
+                    pane.addView(confirm.weight(1f,false))
+                }
+            }
+        } else {
+            var previous:com.civic.shared.UpNext?=null
+            fun render(list:com.civic.shared.UpNext) {
+                if(previous==list)return
+                previous=list
+                rows.removeAllViews()
+                if(list.rows.isEmpty()) rows.addView(label(list.note,20,muted).apply {
+                    setSingleLine(false)
+                    setPadding(px(16),px(22),px(16),0)
+                })
+                list.rows.forEachIndexed { i,item -> entry(i+1,item.title,item.artist) }
+                scroll.scrollTo(0,0)
+            }
+            render(com.civic.shared.UpNext(if(CompanionLink.track==null)
+                "Connect Civic Companion and enable music sharing." else "Checking the phone queue…"))
+            CompanionLink.onQueue=::render
+        }
+        queueDialog=dialog
+        dialog.setOnDismissListener {
+            CompanionLink.onQueue=null
+            refreshSleeve=null
+            queueDialog=null
+        }
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.window?.setLayout(-1,-1)
+    }
+
     private fun build(): View {
         val blue = mode.accent
         val muted = 0xFFBCD0E5.toInt()
@@ -251,25 +669,56 @@ class HomeActivity : Activity() {
         date = label("", 15, muted)
         nightBtn = key(NightMode.glyph(this)) { toggleNightMode() }
         nightBtn.contentDescription = "Toggle day or night"
-        val top = row(
-            clock.weight(1.45f), date.weight(2.25f),
-            key("Mode") { chooseDisplayMode { recreate() } },
-            key("VOL −") { adjustVolume(AudioManager.ADJUST_LOWER) },
-            key("VOL +") { adjustVolume(AudioManager.ADJUST_RAISE) },
+        focusTitle = label("", 20, blue).apply { gravity = Gravity.CENTER }
+        focusClock = label("--:--", 23).apply { gravity = Gravity.CENTER }
+        queueKey = key("Up next",1.35f) { openQueue() }
+        listsKey=key("Playlists",1.45f) { phoneAction("list:0") }
+        saveKey=key("Save",1.05f) { phoneAction("save:"+CompanionLink.track?.generation) }
+        gaugeKey=key("Dials",1.3f) {
+            options.edit().putBoolean("gauges",!options.getBoolean("gauges",false)).apply()
+            instrumentPanel()
+        }
+        focusBar = row(
+            key("Back", 1.3f, true) { focus(null) },
+            focusTitle.weight(2.7f),
+            listsKey,saveKey,queueKey,gaugeKey,
+            focusClock.weight(1.3f)
+        ).band(50)
+        focusBar.visible(false)
+        top = row(
+            clock.weight(1.5f), date.weight(2.8f),
+            key("Mode") { modeMenu() },
             nightBtn,
             key("Settings", 1.4f) { startActivity(Intent(this, SettingsActivity::class.java)) }
         ).band(50)
+
+        arrow = label("",35,blue).apply { gravity = Gravity.CENTER }
+        instruction = label("",21)
+        secondary = label("",16,muted)
+        bannerClock = label("",21).apply { gravity = Gravity.CENTER }
+        fun progressLine() = android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max=100
+            progressDrawable=android.graphics.drawable.ClipDrawable(android.graphics.drawable.ColorDrawable(blue),Gravity.LEFT,android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            band(4)
+            visibility=View.GONE
+        }
+        routeLine=progressLine()
+        tripLine=progressLine()
+        banner = row(arrow.weight(.65f),col(instruction,secondary,routeLine,gravity=Gravity.CENTER_VERTICAL).weight(6f),
+            bannerClock.weight(1f)).apply {
+            background = mode.surface(0xff0c2138.toInt(),px(1))
+            setPadding(px(10),0,px(6),0)
+            setOnClickListener { focus(Panel.MAPS) }
+        }.band(50)
+        banner.visible(false)
 
         val badge = label(mode.badge, 19, blue).apply {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
         }
+        badgeText=badge
         obdState = label("", 14, muted).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        val carArt = ImageView(this).apply {
-            setImageResource(mode.artwork)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = mode.title
-        }
+        carArt = StudioCar(this,mode)
         speed = label("--", 69).apply {
             gravity = Gravity.CENTER
             if (mode == DisplayMode.RACE) {
@@ -278,22 +727,27 @@ class HomeActivity : Activity() {
             }
         }
         speedUnit = label("", 16, muted).apply { gravity = Gravity.CENTER }
-        rpm = label("-- RPM", 16, blue)
+        rpm = label("-- RPM", 16)
         rpmBar = RpmBarView(this)
         carLine = label("", 16)
-        val cluster = panel(col(
+        carBody=row(col(speed,speedUnit,gravity=Gravity.CENTER).weight(1f),carArt.weight(2.1f))
+        gauges=Instruments(this)
+        scenery=Horizon(this).apply { refresh(); visible(options.getBoolean("sky",false)) }
+        val body=android.widget.FrameLayout(this).apply {
+            for (v in listOf(scenery,carBody,gauges)) addView(v,android.widget.FrameLayout.LayoutParams(-1,-1))
+        }
+        cluster = panel(col(
             row(badge.weight(1f), obdState.weight(1.35f)).band(28),
-            row(col(speed, speedUnit, gravity = Gravity.CENTER).weight(1f),
-                carArt.weight(2.1f)).weight(1f, false),
+            body.weight(1f,false),
             row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
             carLine.band(36)
-        )) { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) }
+        )) { focus(Panel.CAR) }
         cluster.setOnLongClickListener {
             startActivity(Intent(this, HudActivity::class.java))
             true
         }
 
-        navTitle = label("", 19, blue).apply {
+        navTitle = label("", 19).apply {
             setSingleLine(false)
             maxLines = 2
         }
@@ -301,47 +755,50 @@ class HomeActivity : Activity() {
             setSingleLine(false)
             maxLines = 2
         }
-        shortcutsRow = row(
-                key("Home") { navigate(Prefs.home(this)) },
-                key("Work") { navigate(Prefs.work(this)) },
-                key("Places") { showPlaces() }
-            ).band(48)
-        val maps = panel(col(
-            col(navTitle, navDetail, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
-            shortcutsRow
-        )) {
-            val guide = CompanionLink.guidance
-            if (guide == null) openMaps()
-            else AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
-                .setTitle("Google Maps • phone")
-                .setMessage(guide.first + "\n" + guide.second)
-                .setPositiveButton("Close", null).show()
+        briefGuide = col(navTitle, navDetail, tripLine, gravity = Gravity.CENTER_VERTICAL)
+        guideHeading = label("", 36, blue).apply { setSingleLine(false) }
+        guideBody = label("", 24, muted).apply {
+            setSingleLine(false)
+            setPadding(0, px(16), 0, 0)
+        }
+        fullGuide = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(col(guideHeading, guideBody, gravity = Gravity.CENTER_VERTICAL).apply {
+                setPadding(px(24), px(12), px(24), px(12))
+            })
+        }
+        mapImage = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        maps = panel(row(briefGuide.weight(1f),mapImage.weight(1.4f), fullGuide.weight(1f))) {
+            focus(Panel.MAPS)
         }
 
-        title = label("", 20)
-        artist = label("", 15, muted)
-        playBtn = key("Play", primary = true) { MediaBridge.playPause(this) }
-        val music = panel(col(
-            col(title, artist, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
-            row(key("Prev") { MediaBridge.prev(this) }, playBtn,
-                key("Next") { MediaBridge.next(this) }).band(48)
-        )) { openMusic() }
+        music = Sleeve(this,blue) { focus(Panel.MUSIC) }
 
-        val side = col(maps.weight(1f, false), View(this).band(6), music.weight(1.25f, false))
-        val center = row(cluster.weight(1.32f), View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(px(6), -1)
-        }, side.weight(1f)).weight(1f, false)
-        val shortcuts = row(
-            key("DRIVE HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
+        middleGap = View(this).band(6)
+        side = col(maps.weight(1f, false), middleGap, music.weight(1.5f, false))
+        sideGap = View(this).apply { layoutParams = LinearLayout.LayoutParams(px(6), -1) }
+        val layout = options.getInt("layout",0)
+        cluster.weight(when (layout) { 1 -> 1.55f; 2 -> .92f; else -> 1.32f })
+        side.weight(1f)
+        val center = (if (layout == 3) row(side,sideGap,cluster) else row(cluster,sideGap,side)).weight(1f,false)
+        bottomGap = View(this).band(6)
+        shortcuts = row(
+            key("Drive HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
             key("Car stats") { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) },
-            key("Phone & audio") { PhoneLinks.show(this) },
-            key("Apps") { startActivity(Intent(this, AppsActivity::class.java)) }
+            key("Maps") { navigationMenu() },
+            key("Music") {
+                if (CompanionLink.track != null || MediaBridge.last !== MediaBridge.empty) focus(Panel.MUSIC)
+                else openMusic()
+            },
+            key("Phone", 1f) { PhoneLinks.show(this) },
+            key("Assistant",1.15f) { phoneAction("voice") },
+            key("Apps", 0.75f) { startActivity(Intent(this, AppsActivity::class.java)) }
         ).band(56)
         dock = row(gravity = Gravity.CENTER).apply {
             band(56)
             visibility = View.GONE
         }
-        return col(top, View(this).band(6), center, View(this).band(6), shortcuts, dock).apply {
+        return col(top, banner, focusBar, View(this).band(6), center, bottomGap, shortcuts, dock).apply {
             setPadding(px(10), px(8), px(10), px(8))
             setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xBF030810.toInt())
         }
@@ -383,6 +840,15 @@ class HomeActivity : Activity() {
             Toast.makeText(this, "Set this address in Settings", Toast.LENGTH_SHORT).show()
             startActivity(Intent(this, SettingsActivity::class.java)); return
         }
+        if (CompanionLink.status == "Phone connected") {
+            AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Open destination")
+                .setMessage(addr).setPositiveButton("Send to phone") { _,_ ->
+                    Toast.makeText(this,if (CompanionLink.route(addr)) "Confirm in Civic Companion" else "Unable to send",Toast.LENGTH_LONG).show()
+                }.setNegativeButton("On Honda") { _,_ -> localRoute(addr) }.show()
+        } else localRoute(addr)
+    }
+
+    private fun localRoute(addr: String) {
         launchUri("google.navigation:q=" + Uri.encode(addr)) ?: launchUri("geo:0,0?q=" + Uri.encode(addr))
     }
 

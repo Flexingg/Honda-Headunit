@@ -37,6 +37,9 @@ class SettingsActivity : Activity() {
         val wallLabel = if (wallPath == null) "Aurora theme" else File(wallPath).name
 
         val items = mutableListOf<View>(
+            item("Vehicle Discovery", "Parked tests") {
+                startActivity(Intent(this, com.civic.discovery.DiscoveryActivity::class.java))
+            },
             item("Dashboard data", if (NativeData.enabled(this)) "Head unit + phone" else "OBD / simulator") {
                 val native = !NativeData.enabled(this)
                 getSharedPreferences("companion", 0).edit().putBoolean("native", native).apply()

@@ -6,11 +6,12 @@ import java.util.UUID
 
 object CivicWire {
     val id: UUID = UUID.fromString("0c223d05-116a-461a-bec8-f305c2d74794")
-    const val HELLO = 0x43495632
+    const val HELLO = 0x43495637
     const val NONE = 0
     const val TOGGLE = 1
     const val NEXT = 2
     const val PREVIOUS = 3
+    const val SEEK = 4
 
     fun recent(fix: Location?): Location? = fix?.takeIf {
         (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) in 0L..4_000_000_000L &&

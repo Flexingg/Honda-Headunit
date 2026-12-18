@@ -35,6 +35,7 @@
         <activity android:name=".StatsActivity" android:screenOrientation="sensorLandscape" />
         <activity android:name=".HudActivity" android:screenOrientation="sensorLandscape" />
         <activity android:name=".SettingsActivity" android:screenOrientation="sensorLandscape" />
+        <activity android:name="com.civic.discovery.DiscoveryActivity" android:screenOrientation="sensorLandscape" android:configChanges="uiMode|orientation|screenSize" android:exported="false" />
 
         <!-- Diagnostic recon, see docs/HACKING.md. Launched via
              `adb shell am start -n com.civic.launcher/.ProbeActivity`,
