@@ -1,5 +1,11 @@
 # Civic Launcher
 
+## Launcher 1.10 and Companion 1.6
+
+Install both updates for sharper music art. A new launcher asks for larger art on an idle frame. Older pairs continue with thumbnails. The phone sends a center crop of the best available media bitmap up to 352 px and 56 KiB. A source thumbnail can still look soft.
+
+While parked, open Music, change tracks, scrub and pause. Check that Up next follows the song and Back returns to the player. In Playlists, try paging, cancelling and confirming playback. Compare Car and Dials with no route or OBD connection. Missing readings should disappear or switch to a labeled available value.
+
 ## Launcher 1.9 and Companion 1.5
 
 Update both apps together. Install this first version manually while parked and leave the factory Home accessible. The new telemetry format requires matching versions. Earlier version notes below describe their original behavior.

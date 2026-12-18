@@ -179,16 +179,27 @@ class LinkService : Service(), LocationListener {
             ?: available.firstOrNull()
     }.getOrNull()
 
-    private fun thumbnail(metadata: MediaMetadata?): ByteArray = runCatching {
-        val image = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: return ByteArray(0)
-        val small = Bitmap.createScaledBitmap(image, 112, 112, true)
-        val out = ByteArrayOutputStream()
-        small.compress(Bitmap.CompressFormat.JPEG, 76, out)
-        if (small !== image) small.recycle()
-        out.toByteArray().takeIf { it.size <= 16384 } ?: ByteArray(0)
+    private fun coverSource(metadata: MediaMetadata?): Bitmap? = listOfNotNull(
+        metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART),
+        metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART),
+        metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    ).filterNot { it.isRecycled }.maxByOrNull { minOf(it.width,it.height) }
+
+    private fun thumbnail(image:Bitmap, edge:Int, hd:Boolean):ByteArray = runCatching {
+        val side = minOf(image.width,image.height)
+        val square = Bitmap.createBitmap(image,(image.width-side)/2,(image.height-side)/2,side,side)
+        try {
+            val small = Bitmap.createScaledBitmap(square,edge,edge,true)
+            try {
+                val out = ByteArrayOutputStream()
+                for (quality in intArrayOf(93,85,74,58,40)) {
+                    out.reset()
+                    if (small.compress(Bitmap.CompressFormat.JPEG,quality,out) &&
+                        out.size() <= Artwork.budget(hd)) return@runCatching out.toByteArray()
+                }
+                ByteArray(0)
+            } finally { if (small !== square && small !== image) small.recycle() }
+        } finally { if (square !== image) square.recycle() }
     }.getOrDefault(ByteArray(0))
 
     private fun saveReport(data: ByteArray) {
@@ -223,6 +234,8 @@ class LinkService : Service(), LocationListener {
         var lastKey: List<Any?> = emptyList()
         var generation = 0
         var lastCover: ByteArray? = null
+        var hd = false
+        var attemptedEdge = 0
         while (link.isConnected && socket === link) {
             val provider = Routes.selected(this)
             val guide = if (maps) SessionAccess.listener?.guidance(provider) else null
@@ -237,9 +250,14 @@ class LinkService : Service(), LocationListener {
             val canSeek = position >= 0 && ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
             val key = listOf(session?.sessionToken, metadata?.description?.mediaId, metadata?.description?.title?.toString(),
                 metadata?.description?.subtitle?.toString(), duration)
-            if (lastKey != key) { lastKey = key; generation++; lastCover = null }
+            if (lastKey != key) { lastKey = key; generation++; lastCover = null; attemptedEdge = 0 }
             currentId.set(generation)
-            val art = if (lastCover != null) ByteArray(0) else thumbnail(metadata)
+            val source = if (attemptedEdge < Artwork.EDGE) coverSource(metadata) else null
+            val edge = source?.let { Artwork.edge(it.width,it.height,hd) } ?: 0
+            val art = if (source != null && edge > attemptedEdge) {
+                attemptedEdge = edge
+                thumbnail(source,edge,hd)
+            } else ByteArray(0)
             if (art.isNotEmpty()) lastCover = art
             val speed = CivicWire.speed(fix)
             output.writeInt(CivicWire.HELLO)
@@ -329,7 +347,7 @@ class LinkService : Service(), LocationListener {
                 CivicWire.TOGGLE -> if (playing) controls?.pause() else controls?.play()
                 CivicWire.NEXT -> controls?.skipToNext()
                 CivicWire.PREVIOUS -> controls?.skipToPrevious()
-                CivicWire.NONE -> Unit
+                CivicWire.NONE -> if (target == Artwork.REQUEST) hd = true
                 else -> error("Unsupported command")
             }
             Thread.sleep(if (bands.isEmpty()) 400L else 155L)

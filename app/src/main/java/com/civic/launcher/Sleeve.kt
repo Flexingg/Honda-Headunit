@@ -24,7 +24,8 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
     private val prev = Transport(c,-1,fallback) { MediaBridge.prev(c) }
     private val next = Transport(c,1,fallback) { MediaBridge.next(c) }
     private val bar = Timeline(c,fallback,true)
-    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val strip = RectF()
     private val cover = RectF()
     private val bounds = RectF()
     private val halo = RectF()
@@ -161,11 +162,15 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
             brush.color=accent
             val right=width-32*u
             val base=height-14*u
-            val slot=(right-statusX)/16
-            for(i in bands.indices) {
+            val slot=(right-statusX)/46
+            for(i in 0..45) {
+                val k=i/3
+                val a=bands[k].toInt()
+                val b=bands[min(15,k+1)].toInt()
+                val level=(a+(b-a)*(i%3)/3f).coerceIn(0f,100f)
                 val x=statusX+i*slot
-                val level=bands[i].toInt().coerceIn(0,100)
-                c.drawRect(x,base-(2+level*.17f)*u,x+slot*.74f,base,brush)
+                strip.set(x,base-(3+level*.16f)*u,x+slot*.56f,base)
+                c.drawRoundRect(strip,slot*.28f,slot*.28f,brush)
             }
         }
         if (showStatus) {

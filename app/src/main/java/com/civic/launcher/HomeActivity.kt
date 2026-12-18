@@ -91,14 +91,15 @@ class HomeActivity : Activity() {
         gauges.unit=speedUnit.text.toString().trim()
         gauges.source=obdState.text.toString()
         val miles=options.getBoolean("miles",false)
-        gauges.leftLabel=if (miles) "TRIP MI" else "PHONE %"
-        gauges.left=if(miles) CompanionLink.drive.trip.substringBefore(" mi").takeIf {
-            it.toFloatOrNull()!=null
-        } ?: "--" else CompanionLink.battery?.toString() ?: "--"
-        val useRevs=options.getBoolean("revs",false)
-        gauges.rightLabel=if(useRevs) "RPM" else "ROUTE %"
-        gauges.right=if(useRevs) rpm.text.toString().substringBefore(" ").toIntOrNull()?.toString() ?: "--"
-            else percent?.toString() ?: "--"
+        val trip=CompanionLink.drive.trip.substringBefore(" mi").takeIf { it.toFloatOrNull()!=null }
+        val battery=CompanionLink.battery?.toString()
+        val useTrip=trip!=null && (miles || battery==null)
+        gauges.leftLabel=if(useTrip) "TRIP MI" else "PHONE %"
+        gauges.left=(if(useTrip) trip else battery).orEmpty()
+        val revs=rpm.text.toString().takeIf { it.endsWith(" RPM") }?.substringBefore(" ")?.toIntOrNull()
+        val useRevs=revs!=null && (options.getBoolean("revs",false) || percent==null)
+        gauges.rightLabel=when { useRevs -> "RPM"; percent!=null -> "ROUTE %"; else -> "TIME" }
+        gauges.right=if(useRevs) revs.toString() else percent?.toString() ?: clock.text.toString()
         gauges.invalidate()
     }
     private fun appearance(t:MediaBridge.Track?=CompanionLink.track) {
@@ -107,12 +108,12 @@ class HomeActivity : Activity() {
         accent=tone
         gauges.accent=tone
         gauges.invalidate()
-        for(v in listOf(badgeText,focusTitle,rpm,arrow,guideHeading,navTitle)) v.setTextColor(tone)
+        for(v in listOf(badgeText,arrow,guideHeading)) v.setTextColor(tone)
         if(mode==DisplayMode.RACE) speed.setTextColor(tone)
         for (section in listOf(shortcuts,top,focusBar)) {
             val group=section as android.view.ViewGroup
             for(i in 0 until group.childCount) (group.getChildAt(i) as? TextView)?.let { v ->
-                if(v.isClickable && i!=0) v.setTextColor(tone)
+                if(v.isClickable || v===focusTitle) v.setTextColor(-1)
             }
         }
         val panelColor=if(options.getBoolean("album",false)) android.graphics.Color.rgb(
@@ -143,7 +144,11 @@ class HomeActivity : Activity() {
         carLine.text = data.detail
         rpmBar.visibility = View.GONE
         val trip = CompanionLink.drive.trip
-        rpm.text = if (options.getBoolean("trip",true) && trip.isNotEmpty()) trip else "Course   ${data.heading}       Altitude   ${data.altitude}"
+        rpm.text = if (options.getBoolean("trip",true) && trip.isNotEmpty()) trip else
+            listOf("Course" to data.heading,"Altitude" to data.altitude)
+                .filter { it.second.any { ch -> ch.isLetterOrDigit() } }
+                .joinToString("     ") { it.first+"  "+it.second }
+        (rpm.parent as View).visible(rpm.text.isNotBlank())
         instrumentPanel()
     }
 
@@ -161,6 +166,7 @@ class HomeActivity : Activity() {
         carArt.speed(if (connected) d.speedKmh else null)
         val revs = if (connected) d.rpm else Float.NaN
         rpmBar.setRpm(revs)
+        (rpm.parent as View).visible(true)
         rpm.text = if (revs.isNaN()) "-- RPM" else "${revs.toInt()} RPM"
         instrumentPanel()
         if (!connected) {
@@ -282,7 +288,7 @@ class HomeActivity : Activity() {
         focusTitle.text = when (layout.focus) {
             Panel.CAR -> "Vehicle"
             Panel.MAPS -> "Route guidance"
-            Panel.MUSIC -> "Now playing"
+            Panel.MUSIC -> "Music"
             null -> ""
         }
         shortcuts.visible(!full)
@@ -378,6 +384,7 @@ class HomeActivity : Activity() {
         val now = Date()
         clock.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
         focusClock.text = clock.text
+        instrumentPanel()
         bannerClock.text = clock.text
         scenery.refresh()
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
@@ -427,6 +434,7 @@ class HomeActivity : Activity() {
 
     private fun showTrack(t: MediaBridge.Track) {
         music.bind(t)
+        refreshSleeve?.invoke(t)
         appearance(t)
         val now = android.os.SystemClock.elapsedRealtime()
         dashboard.playback(t.playing, t !== MediaBridge.empty, now)
@@ -499,7 +507,7 @@ class HomeActivity : Activity() {
 
     private fun key(caption: String, weight: Float = 1f, primary: Boolean = false,
                     action: () -> Unit): TextView {
-        val button = label(caption, 16)
+        val button = label(caption, 17)
         button.gravity = Gravity.CENTER
         button.background = android.graphics.drawable.StateListDrawable().apply {
             val active = android.graphics.drawable.ColorDrawable(0xFF1166CA.toInt())
@@ -523,65 +531,135 @@ class HomeActivity : Activity() {
     private fun phoneAction(action:String) {
         Toast.makeText(this,if(CompanionLink.request(action)) "Request sent" else "Connect Companion or retry",Toast.LENGTH_SHORT).show()
     }
-    private fun reply(r:com.civic.shared.Reply) {
-        if(r.offset<0) { Toast.makeText(this,r.note,Toast.LENGTH_LONG).show(); return }
-        if(r.entries.isEmpty() && !r.more) { Toast.makeText(this,"No playlists found",Toast.LENGTH_LONG).show(); return }
-        val dialog=AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK)
-            .setTitle("Spotify playlists  /  "+(r.offset/20+1))
-            .setItems(r.entries.map { it.name }.toTypedArray()) { _,i ->
-                val selected=r.entries[i]
-                AlertDialog.Builder(this).setTitle(selected.name)
-                    .setMessage("Play on the active Spotify device?")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Play") { _,_-> phoneAction("play:"+selected.id) }.show()
-            }.setNegativeButton("Close",null)
-        if(r.more) dialog.setPositiveButton("Next") { _,_-> phoneAction("list:"+(r.offset+20)) }
-        if(r.offset>0) dialog.setNeutralButton("Previous") { _,_-> phoneAction("list:"+(r.offset-20)) }
-        dialog.show()
-    }
     private lateinit var listsKey:TextView
     private lateinit var saveKey:TextView
-    private lateinit var queueKey: TextView
-    private var queueDialog: AlertDialog? = null
+    private lateinit var queueKey:TextView
+    private var queueDialog: android.app.Dialog? = null
+    private var refreshSleeve: ((MediaBridge.Track) -> Unit)? = null
 
-    private fun openQueue() {
-        if (queueDialog != null) return
-        val rows = col()
-        val scroll = android.widget.ScrollView(this).apply {
-            setBackgroundColor(0xff090f1a.toInt())
+    private fun reply(r:com.civic.shared.Reply) {
+        if(r.offset<0) { Toast.makeText(this,r.note,Toast.LENGTH_LONG).show(); return }
+        if(rendered?.focus!=Panel.MUSIC || queueDialog!=null) return
+        if(r.entries.isEmpty() && !r.more) { Toast.makeText(this,"No playlists found",Toast.LENGTH_LONG).show(); return }
+        library(r)
+    }
+
+    private fun openQueue() = library(null)
+
+    private fun library(page:com.civic.shared.Reply?) {
+        if(queueDialog!=null) return
+        val dialog=android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val muted=0xffbed0e2.toInt()
+        val tone=music.tone
+        val rows=col()
+        val scroll=android.widget.ScrollView(this).apply {
             addView(rows)
+            isVerticalScrollBarEnabled=true
         }
-        var previous: com.civic.shared.UpNext? = null
-        fun render(list: com.civic.shared.UpNext) {
-            if (previous == list) return
-            previous = list
-            rows.removeAllViews()
-            rows.addView(label(list.note,17,mode.accent).apply {
-                setSingleLine(false)
-                setPadding(px(20),px(14),px(20),px(14))
-            })
-            list.rows.forEachIndexed { i,item ->
-                rows.addView(row(label((i+1).toString(),18,mode.accent).apply {
-                    gravity = Gravity.CENTER
-                }.weight(1f),col(label(item.title,20),label(item.artist,16,0xffbed0e2.toInt()),
-                    gravity=Gravity.CENTER_VERTICAL).weight(9f)).apply {
-                    setPadding(0,0,px(14),0)
-                    if (i%2 == 0) setBackgroundColor(0xff132136.toInt())
-                }.band(64))
+        val title=label(if(page==null) "Up next" else "Spotify playlists",24).apply {
+            setPadding(px(18),0,0,0)
+        }
+        val header=row(key("Back",1.4f) { dialog.dismiss() },title.weight(4.2f))
+        if(page!=null) {
+            header.addView(label("Page "+(page.offset/20+1),16,muted).weight(1.3f))
+            fun navigate(offset:Int) {
+                dialog.dismiss()
+                phoneAction("list:"+offset)
             }
-            scroll.scrollTo(0,0)
+            if(page.offset>0) header.addView(key("Previous",1.35f) { navigate(page.offset-20) })
+            if(page.more) header.addView(key("Next",1.2f) { navigate(page.offset+20) })
         }
-        val dialog = AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK)
-            .setTitle("Up next").setView(scroll).setNegativeButton("Back",null).create()
-        queueDialog = dialog
+        val cover=ImageView(this).apply {
+            scaleType=ImageView.ScaleType.CENTER_CROP
+            layoutParams=LinearLayout.LayoutParams(px(196),px(196)).apply {
+                gravity=Gravity.CENTER_HORIZONTAL
+                bottomMargin=px(14)
+            }
+        }
+        val state=label("",14,tone)
+        val track=label("",21).apply { setSingleLine(false); maxLines=2 }
+        val artist=label("",16,muted)
+        var last:MediaBridge.Track?=null
+        fun bind(t:MediaBridge.Track) {
+            if(last?.art!==t.art || last==null) {
+                cover.setImageBitmap(t.art)
+                cover.visible(t.art!=null)
+            }
+            if(last?.title!=t.title) track.text=t.title
+            if(last?.artist!=t.artist) artist.text=t.artist
+            if(last?.playing!=t.playing) state.text=if(t.playing) "NOW PLAYING" else "PAUSED"
+            last=t
+        }
+        refreshSleeve=::bind
+        bind(CompanionLink.track ?: MediaBridge.last)
+        val rail=col(cover,state.band(28),track,artist.band(30),gravity=Gravity.CENTER_VERTICAL).apply {
+            setPadding(px(16),0,px(16),0)
+            background=android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(android.graphics.Color.rgb(android.graphics.Color.red(tone)/3,
+                    android.graphics.Color.green(tone)/3,android.graphics.Color.blue(tone)/3),0xff101927.toInt())
+            ).apply { cornerRadius=px(18).toFloat() }
+        }
+        val pane=col(scroll.weight(1f,false)).apply { setPadding(px(12),0,0,0) }
+        val body=row(rail.weight(31f),pane.weight(69f)).apply { setPadding(0,px(12),0,0) }
+        val root=col(header.band(54),body.weight(1f,false)).apply {
+            setPadding(px(14),px(10),px(14),px(12))
+            setBackgroundColor(0xff070d17.toInt())
+        }
+        fun entry(n:Int,name:String,sub:String,action:(()->Unit)?=null) {
+            val primary=label(name,21)
+            val metadata=col(primary,gravity=Gravity.CENTER_VERTICAL)
+            if(sub.isNotBlank()) metadata.addView(label(sub,16,muted))
+            val number=label(n.toString().padStart(2,'0'),17,tone).apply { gravity=Gravity.CENTER }
+            val item=row(number.weight(1.25f),metadata.weight(8f)).apply {
+                setPadding(0,0,px(12),0)
+                background=mode.surface(if(action==null && n==1) 0xff203249.toInt() else 0xff101927.toInt(),0)
+                if(action!=null) {
+                    addView(label("›",30,tone).apply { gravity=Gravity.CENTER }.weight(.8f))
+                    setOnClickListener { action() }
+                }
+            }
+            rows.addView(item,LinearLayout.LayoutParams(-1,px(if(action==null) 74 else 60)).apply { bottomMargin=px(5) })
+        }
+        if(page!=null) {
+            page.entries.forEachIndexed { i,item ->
+                entry(page.offset+i+1,item.name,"") {
+                    if(pane.childCount>1) pane.removeViewAt(1)
+                    val prompt=label(item.name,20).apply { setSingleLine(false); maxLines=3 }
+                    val confirm=col(label("PLAY ON SPOTIFY?",15,tone).band(32),prompt,
+                        row(key("Cancel") { pane.removeViewAt(1); scroll.visible(true) },
+                            key("Play",1f,true) { dialog.dismiss(); phoneAction("play:"+item.id) }).band(60),
+                        gravity=Gravity.CENTER_VERTICAL)
+                    scroll.visible(false)
+                    pane.addView(confirm.weight(1f,false))
+                }
+            }
+        } else {
+            var previous:com.civic.shared.UpNext?=null
+            fun render(list:com.civic.shared.UpNext) {
+                if(previous==list)return
+                previous=list
+                rows.removeAllViews()
+                if(list.rows.isEmpty()) rows.addView(label(list.note,20,muted).apply {
+                    setSingleLine(false)
+                    setPadding(px(16),px(22),px(16),0)
+                })
+                list.rows.forEachIndexed { i,item -> entry(i+1,item.title,item.artist) }
+                scroll.scrollTo(0,0)
+            }
+            render(com.civic.shared.UpNext(if(CompanionLink.track==null)
+                "Connect Civic Companion and enable music sharing." else "Checking the phone queue…"))
+            CompanionLink.onQueue=::render
+        }
+        queueDialog=dialog
         dialog.setOnDismissListener {
-            CompanionLink.onQueue = null
-            queueDialog = null
+            CompanionLink.onQueue=null
+            refreshSleeve=null
+            queueDialog=null
         }
-        render(com.civic.shared.UpNext(if (CompanionLink.track == null)
-            "Connect Civic Companion and enable music sharing." else "Checking the phone queue…"))
-        CompanionLink.onQueue = ::render
+        dialog.setContentView(root)
         dialog.show()
-        dialog.window?.setLayout(px(690),px(430))
+        dialog.window?.setLayout(-1,-1)
     }
 
     private fun build(): View {
@@ -602,7 +680,7 @@ class HomeActivity : Activity() {
         }
         focusBar = row(
             key("Back", 1.3f, true) { focus(null) },
-            focusTitle.weight(4.6f),
+            focusTitle.weight(2.7f),
             listsKey,saveKey,queueKey,gaugeKey,
             focusClock.weight(1.3f)
         ).band(50)
@@ -649,7 +727,7 @@ class HomeActivity : Activity() {
             }
         }
         speedUnit = label("", 16, muted).apply { gravity = Gravity.CENTER }
-        rpm = label("-- RPM", 16, blue)
+        rpm = label("-- RPM", 16)
         rpmBar = RpmBarView(this)
         carLine = label("", 16)
         carBody=row(col(speed,speedUnit,gravity=Gravity.CENTER).weight(1f),carArt.weight(2.1f))
@@ -669,7 +747,7 @@ class HomeActivity : Activity() {
             true
         }
 
-        navTitle = label("", 19, blue).apply {
+        navTitle = label("", 19).apply {
             setSingleLine(false)
             maxLines = 2
         }

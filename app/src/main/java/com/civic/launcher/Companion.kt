@@ -1,4 +1,5 @@
 package com.civic.launcher
+import com.civic.shared.Artwork
 
 import android.app.*
 import android.bluetooth.*
@@ -186,14 +187,14 @@ object CompanionLink {
                     val position = input.readLong().coerceIn(-1L, duration)
                     val allowSeek = input.readBoolean()
                     val size = input.readInt()
-                    if (size !in 0..16384) throw IOException("Invalid art size")
+                    if (size !in 0..Artwork.MAX_BYTES) throw IOException("Invalid art size")
                     if (previous != generation) { previous = generation; album = null }
                     if (size > 0) {
                         val jpeg = ByteArray(size)
                         input.readFully(jpeg)
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(jpeg, 0, size, bounds)
-                        if (bounds.outWidth in 1..128 && bounds.outHeight in 1..128)
+                        if (Artwork.fits(bounds.outWidth,bounds.outHeight))
                             album = BitmapFactory.decodeByteArray(jpeg, 0, size)
                     }
                     val cover = album
@@ -212,8 +213,9 @@ object CompanionLink {
                     if(count!=0 && count!=16) throw IOException()
                     val bands=ByteArray(count).also { input.readFully(it) }
                     val requested = seek.getAndSet(null)
-                    output.writeByte(if (requested != null) CivicWire.SEEK else command.getAndSet(0))
-                    output.writeInt(requested?.first ?: 0)
+                    val operation = if (requested != null) CivicWire.SEEK else command.getAndSet(0)
+                    output.writeByte(operation)
+                    output.writeInt(requested?.first ?: if (operation == CivicWire.NONE) Artwork.REQUEST else 0)
                     output.writeLong(requested?.second ?: 0L)
                     val packet = transfer.get()
                     if (confirmed && packet?.complete == true && transfer.compareAndSet(packet, null)) {

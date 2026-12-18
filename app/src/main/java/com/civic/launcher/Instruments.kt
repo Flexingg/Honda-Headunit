@@ -34,7 +34,8 @@ class Instruments(c:Context):View(c) {
             canvas.drawCircle(0f,0f,r,p)
             val edge=r-9
             bounds.set(-edge,-edge,edge,edge)
-            p.strokeWidth=6f
+            p.strokeWidth=7f
+            p.strokeCap=Paint.Cap.ROUND
             p.color=0xff23354b.toInt()
             canvas.drawArc(bounds,138f,264f,false,p)
             p.color=accent
@@ -43,19 +44,19 @@ class Instruments(c:Context):View(c) {
             }
             canvas.save()
             canvas.rotate(228f)
-            for(i in 0..40) {
-                p.color=if(i%5==0) Color.WHITE else 0xff56708a.toInt()
-                p.strokeWidth=if(i%5==0) 2.8f else 1.2f
-                canvas.drawLine(0f,16-r,0f,(if(i%5==0) 29f else 21f)-r,p)
-                canvas.rotate(6.6f)
+            for(i in 0..32) {
+                p.color=if(i%4==0) Color.WHITE else 0xff56708a.toInt()
+                p.strokeWidth=if(i%4==0) 3f else 1.65f
+                canvas.drawLine(0f,16-r,0f,(if(i%4==0) 29f else 21f)-r,p)
+                canvas.rotate(8.25f)
             }
             canvas.restore()
             p.style=Paint.Style.FILL
-            p.textSize=if(main) 81f else if(value.length>5) 28f else 40f
+            p.textSize=if(main) 81f else if(value.length>=5) 34f else 40f
             p.color=Color.WHITE
             canvas.drawText(value,0f,r*.14f,p)
             p.color=accent
-            p.textSize=if(main) 22f else 14f
+            p.textSize=if(main) 22f else 16f
             canvas.drawText(label,0f,r*.42f,p)
             if(main) {
                 p.textSize=15f
@@ -64,7 +65,7 @@ class Instruments(c:Context):View(c) {
             }
             canvas.restore()
         }
-        dial(-257f,103f,leftLabel,left,100f)
+        if(left.isNotBlank()) dial(-257f,103f,leftLabel,left,100f)
         dial(257f,103f,rightLabel,right,if(rightLabel=="RPM") 8000f else 100f)
         dial(0f,146f,unit,speed,if(unit.contains("mph")) 120f else 200f,true)
     }
@@ -72,6 +73,7 @@ class Instruments(c:Context):View(c) {
 
 class Horizon(c:Context):View(c) {
     private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ridge=Path()
     private var weather=""
     private var stamp=""
     fun refresh() {
@@ -97,11 +99,19 @@ class Horizon(c:Context):View(c) {
     override fun onDraw(c:Canvas) {
         val w=width.toFloat()
         val h=height.toFloat()
-        p.color=0x88020711.toInt()
-        for(i in 0..31) {
-            val x=w*i/32
-            c.drawRect(x,h*(.44f+(i*17%13)*.016f),x+w/32+1,h,p)
+        // Two continuous silhouettes with a low vanishing point behind the car.
+        for(layer in 0..1) {
+            ridge.rewind()
+            ridge.moveTo(0f,h)
+            ridge.lineTo(0f,h*(.45f+.13f*layer))
+            ridge.cubicTo(.23f*w,h*(.36f+.36f*layer),.38f*w,.71f*h,.65f*w,h*(.54f+.12f*layer))
+            ridge.cubicTo(.8f*w,.57f*h,.87f*w,h*(.34f+.24f*layer),w,h*(.42f+.14f*layer))
+            ridge.lineTo(w,h)
+            ridge.close()
+            p.color=if(layer==0) 0x57040c20 else 0x99040915.toInt()
+            c.drawPath(ridge,p)
         }
+        if(!weather.contains("Snow") && !weather.contains("Rain")) return
         p.color=0x5fbfdefe
         for(i in 0..47) {
             val x=w*(i*31%53)/53
