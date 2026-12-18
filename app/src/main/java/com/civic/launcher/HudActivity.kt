@@ -97,6 +97,19 @@ class HudActivity : Activity() {
     private lateinit var nightBtn: TextView
     private var nightScrim: View? = null
 
+    private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
+    private fun showNative() {
+        val data = nativeData
+        speedText.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
+        unitText.text = CarBus.speedUnit(this).uppercase(Locale.US)
+        alertText.text = data.source
+        alertText.visibility = View.VISIBLE
+        rpmText.text = data.heading
+        boostText.text = data.altitude
+        coolantText.text = data.light
+        tripText.text = CompanionLink.battery?.let { "$it%" } ?: "—"
+    }
+
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
             updateClock()
@@ -158,6 +171,9 @@ class HudActivity : Activity() {
             }
         }
 
+        val native = NativeData.enabled(this)
+        if (native) rpmBar.visibility = View.GONE
+
         // Giant speedometer hero
         speedText = text("--", 104f, face = LIGHT).apply {
             if (mode == DisplayMode.RACE) {
@@ -180,10 +196,10 @@ class HudActivity : Activity() {
             }
             return box to v
         }
-        val (rpmBox, rTv) = statRow("ENGINE", "-- RPM"); rpmText = rTv
-        val (boostBox, bTv) = statRow("BOOST / VAC", "-- PSI"); boostText = bTv
-        val (coolBox, cTv) = statRow("COOLANT / VOLTS", "--"); coolantText = cTv
-        val (tripBox, tTv) = statRow("TRIP / ECONOMY", "--"); tripText = tTv
+        val (rpmBox, rTv) = statRow(if (native) "HEAD UNIT / COURSE" else "ENGINE", "-- RPM"); rpmText = rTv
+        val (boostBox, bTv) = statRow(if (native) "HEAD UNIT / ALTITUDE" else "BOOST / VAC", "-- PSI"); boostText = bTv
+        val (coolBox, cTv) = statRow(if (native) "HEAD UNIT / LIGHT" else "COOLANT / VOLTS", "--"); coolantText = cTv
+        val (tripBox, tTv) = statRow(if (native) "PHONE BATTERY" else "TRIP / ECONOMY", "--"); tripText = tTv
         val sideCol = col(rpmBox, boostBox, coolBox, tripBox, gravity = Gravity.CENTER_VERTICAL).weight(1f)
 
         val center = row(speedCol, sideCol, gravity = Gravity.CENTER_VERTICAL).weight(1f, false)
@@ -239,11 +255,16 @@ class HudActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
-        MediaBridge.listener = ::showTrack; showTrack(MediaBridge.last)
-        CarBus.add(carListener)
+        MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
+        if (NativeData.enabled(this)) nativeData.start()
+        else {
+            CompanionLink.start(this)
+            CarBus.add(carListener)
+        }
     }
 
     override fun onPause() {
+        nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }
         MediaBridge.listener = null

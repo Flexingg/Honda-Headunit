@@ -1,4 +1,16 @@
 # Civic Launcher
+## Civic Companion preview (1.2)
+
+The head unit and phone are separate installs. Build both with `./gradlew assembleDebug`. Install `app-debug.apk` on the parked Honda and `phone-debug.apk` on an Android 8+ phone. Keep the factory launcher accessible. CI debug signing keys may differ across builds.
+
+1. **Car stats** opens a live, read-only head-unit report. Check the GPS provider and Android sensor list before adding the phone. No GPS fix, a missing sensor or denied access is shown as unavailable. Ambient light, air pressure and ambient temperature are Android sensors, not engine readings. No private Honda bus access is assumed.
+2. Pair the devices through Honda HandsFreeLink. In **Phone & audio → Companion**, explicitly select the paired phone. The selected device can reconnect until you turn off the link there. Some factory systems do not expose HandsFreeLink pairings or a usable Bluetooth serial service to Android apps.
+3. On the phone open **Civic Companion**. For the first test leave both optional switches off. Tap **Connect to paired Honda**, grant Nearby devices access, then choose Honda. Both screens should show a connection and Car stats should show phone battery.
+4. Stop sharing before changing options. For GPS fallback enable precise location, then reconnect. For music grant notification access only if comfortable with this broad Android permission. The app queries active media sessions for title, artist, play state and playback controls. It never forwards notifications. Select Honda Bluetooth Audio or Android Auto separately for sound.
+5. Check **Drive HUD**, then stop sharing. Phone readings should disappear within a few seconds. The phone service runs during a user-started session and stops on disconnect. No coordinates or paired-device identifiers are transmitted in telemetry. No cloud or internet access is required.
+
+**Settings → Dashboard data** defaults to **Head unit + phone**. GPS speed prioritizes recent head-unit samples, then recent phone samples. Use the factory instruments for driving. Course and altitude are from the head unit only. The prior OBD and simulator preferences remain available under **OBD / simulator**.
+
 
 Blue Civic instrument-cluster home screen for the **2016 Honda Civic Display Audio** (Android 4.2.2, API 17, 800×480).
 

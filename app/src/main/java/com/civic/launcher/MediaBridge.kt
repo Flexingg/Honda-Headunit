@@ -41,7 +41,7 @@ object MediaBridge {
                 else -> last.playing
             }
             last = Track(title, artist, playing)
-            listener?.invoke(last)
+            if (CompanionLink.track == null) listener?.invoke(last)
         }
     }
 
@@ -57,6 +57,7 @@ object MediaBridge {
     fun prev(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
     private fun key(c: Context, code: Int) {
+        if (CompanionLink.send(code)) return
         val t = SystemClock.uptimeMillis()
         val down = KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)
         val up = KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0)

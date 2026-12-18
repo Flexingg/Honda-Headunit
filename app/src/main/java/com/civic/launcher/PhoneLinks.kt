@@ -19,9 +19,11 @@ object PhoneLinks {
     fun show(a: Activity) {
         AlertDialog.Builder(a, AlertDialog.THEME_HOLO_DARK)
             .setTitle("Phone & audio")
-            .setItems(arrayOf("Android Auto", "Bluetooth Audio", "Pair a phone", "Dialer",
+            .setItems(arrayOf("Companion • select phone", "Native data & phone", "Android Auto", "Bluetooth Audio", "Pair a phone", "Dialer",
                 "Choose factory shortcuts")) { _, index ->
-                when (index) {
+                when (index - 2) {
+                    -2 -> CompanionLink.choose(a)
+                    -1 -> NativeData.show(a)
                     0 -> open(a, Source.AUTO)
                     1 -> open(a, Source.AUDIO)
                     2 -> AlertDialog.Builder(a, AlertDialog.THEME_HOLO_DARK)

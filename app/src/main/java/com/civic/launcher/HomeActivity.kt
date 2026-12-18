@@ -39,6 +39,17 @@ class HomeActivity : Activity() {
     private var lastPinnedKey = ""
     private val content by lazy { build() }
 
+    private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
+    private fun showNative() {
+        val data = nativeData
+        speed.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
+        obdState.text = data.source
+        carLine.setTextColor(0xFFBCD0E5.toInt())
+        carLine.text = data.detail
+        rpmBar.visibility = View.GONE
+        rpm.text = "Course   ${data.heading}       Altitude   ${data.altitude}"
+    }
+
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
             updateClock()
@@ -47,6 +58,7 @@ class HomeActivity : Activity() {
         }
     }
     private val carListener: (CarData) -> Unit = listener@ { d ->
+        rpmBar.visibility = View.VISIBLE
         obdState.text = d.state
         val connected = d.state == "OBD connected" || d.state == "OBD Simulator"
         val revs = if (connected) d.rpm else Float.NaN
@@ -73,7 +85,7 @@ class HomeActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         MediaBridge.register(this)
-        startService(Intent(this, ObdService::class.java))
+        if (!NativeData.enabled(this)) startService(Intent(this, ObdService::class.java))
         nightScrim = glassScreen(content)
     }
 
@@ -102,11 +114,16 @@ class HomeActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
-        MediaBridge.listener = ::showTrack; showTrack(MediaBridge.last)
-        CarBus.add(carListener)
+        MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
+        if (NativeData.enabled(this)) nativeData.start()
+        else {
+            CompanionLink.start(this)
+            CarBus.add(carListener)
+        }
     }
 
     override fun onPause() {
+        nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
     }
@@ -256,7 +273,7 @@ class HomeActivity : Activity() {
                 carArt.weight(2.1f)).weight(1f, false),
             row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
             carLine.band(36)
-        )) { startActivity(Intent(this, StatsActivity::class.java)) }
+        )) { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) }
         cluster.setOnLongClickListener {
             startActivity(Intent(this, HudActivity::class.java))
             true
@@ -286,7 +303,7 @@ class HomeActivity : Activity() {
         }, side.weight(1f)).weight(1f, false)
         val shortcuts = row(
             key("DRIVE HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
-            key("Car stats") { startActivity(Intent(this, StatsActivity::class.java)) },
+            key("Car stats") { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) },
             key("Phone & audio") { PhoneLinks.show(this) },
             key("Apps") { startActivity(Intent(this, AppsActivity::class.java)) }
         ).band(56)

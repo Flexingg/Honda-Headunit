@@ -37,17 +37,26 @@ class SettingsActivity : Activity() {
         val wallLabel = if (wallPath == null) "Aurora theme" else File(wallPath).name
 
         val items = mutableListOf<View>(
+            item("Dashboard data", if (NativeData.enabled(this)) "Head unit + phone" else "OBD / simulator") {
+                val native = !NativeData.enabled(this)
+                getSharedPreferences("companion", 0).edit().putBoolean("native", native).apply()
+                if (native) stopService(Intent(this, ObdService::class.java))
+                else startService(Intent(this, ObdService::class.java))
+                render()
+            },
+            item("Native data & phone", "Live readings") { NativeData.show(this) },
+            item("Companion", CompanionLink.status) { CompanionLink.choose(this) },
             item("OBD report", "View live replies") { showObdReport() },
             item("Adapter access", if (Prefs.obdPaused(this)) "Paused for Torque" else "Civic launcher") {
                 Prefs.setObdPaused(this, !Prefs.obdPaused(this))
-                ObdService.restart(this)
+                if (!NativeData.enabled(this)) ObdService.restart(this)
                 render()
             },
             item("OBD adapter", Prefs.obdMac(this) ?: "auto (name contains OBD/ELM)") { pickObd() },
             item("OBD simulator", if (Prefs.obdSim(this)) "On (demo drive data)" else "Off") {
                 val next = !Prefs.obdSim(this)
                 Prefs.setObdSim(this, next)
-                ObdService.restart(this)
+                if (!NativeData.enabled(this)) ObdService.restart(this)
                 Toast.makeText(this, if (next) "OBD simulator enabled" else "OBD simulator off", Toast.LENGTH_SHORT).show()
                 render()
             },
@@ -260,7 +269,7 @@ class SettingsActivity : Activity() {
                     }
                 } else {
                     Prefs.setObdMac(this, devs[i].address)
-                    ObdService.restart(this)
+                    if (!NativeData.enabled(this)) ObdService.restart(this)
                     render()
                 }
             }.show()
