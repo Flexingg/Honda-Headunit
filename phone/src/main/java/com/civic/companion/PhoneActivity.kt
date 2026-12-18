@@ -47,7 +47,7 @@ class PhoneActivity : Activity() {
         line("While parked, pair with Honda. On the launcher open Phone & audio → Companion and select this phone. Then select Honda below.")
         button("Connect to paired Honda") { connect() }
         button("Stop sharing") { stopService(Intent(this, LinkService::class.java)) }
-        line("Shares battery level while connected. Optional settings apply on the next connection. No coordinates or notification text are sent.")
+        line("Shares battery level while connected. Optional settings apply on the next connection. Only enable sharing with your own car. The app never sends GPS coordinates.")
         fun option(key: String, label: String, enable: () -> Unit) {
             body.addView(Switch(this).apply {
                 text = label
@@ -55,6 +55,7 @@ class PhoneActivity : Activity() {
                 isChecked = prefs.getBoolean(key, false)
                 setOnCheckedChangeListener { _, on ->
                     prefs.edit().putBoolean(key, on).apply()
+                    if (!on) stopService(Intent(this@PhoneActivity, LinkService::class.java))
                     if (on) enable()
                 }
             })
@@ -62,8 +63,11 @@ class PhoneActivity : Activity() {
         option("gps", "Share GPS speed") {
             requestPermissions(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION), 2)
         }
-        line("For music titles and playback controls Android requires notification access. This app only queries active media sessions. Audio stays on Honda Bluetooth or Android Auto.")
-        option("music", "Share active music session") {
+        line("Android notification access is broad. The app uses it for media sessions and, if enabled, Google Maps navigation text, which may include addresses. No messages are forwarded. Audio stays on Honda Bluetooth or Android Auto.")
+        option("maps", "Share Google Maps directions") {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        }
+        option("music", "Share music • prefer Spotify") {
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
         button("Review notification access") {

@@ -23,6 +23,9 @@ object CompanionLink {
         private set
     var track: MediaBridge.Track? = null
         private set
+    var guidance: Pair<String, String>? = null
+        private set
+    var onGuidance: (() -> Unit)? = null
     private val command = AtomicInteger()
     private fun prefs(c: Context) = c.getSharedPreferences("companion", 0)
 
@@ -70,6 +73,8 @@ object CompanionLink {
         battery = null
         command.set(0)
         track = null
+        guidance = null
+        onGuidance?.invoke()
         MediaBridge.listener?.invoke(MediaBridge.last)
     }
 
@@ -123,6 +128,9 @@ object CompanionLink {
                     val playing = input.readBoolean()
                     val title = input.readUTF().take(100)
                     val artist = input.readUTF().take(100)
+                    val turn = input.readUTF().take(150)
+                    val subtitle = input.readUTF().take(180)
+                    val guide = if (turn.isBlank()) null else turn to subtitle
                     output.writeByte(command.getAndSet(0))
                     output.flush()
                     ui.removeCallbacks(timeout)
@@ -130,6 +138,10 @@ object CompanionLink {
                     update {
                         status = "Phone connected"
                         battery = level
+                        if (guide != guidance) {
+                            guidance = guide
+                            onGuidance?.invoke()
+                        }
                         speed = kmh
                         val next = if (session) MediaBridge.Track(title.ifBlank { "Phone music" }, artist, playing) else null
                         if (next != track) {

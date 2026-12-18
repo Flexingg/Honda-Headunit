@@ -22,6 +22,9 @@ import java.util.Date
 import java.util.Locale
 
 class HomeActivity : Activity() {
+    private lateinit var navTitle: TextView
+    private lateinit var navDetail: TextView
+    private lateinit var shortcutsRow: View
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var title: TextView
@@ -114,6 +117,8 @@ class HomeActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
+        CompanionLink.onGuidance = ::showGuide
+        showGuide()
         MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
         if (NativeData.enabled(this)) nativeData.start()
         else {
@@ -123,6 +128,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onPause() {
+        CompanionLink.onGuidance = null
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
@@ -134,6 +140,14 @@ class HomeActivity : Activity() {
         val now = Date()
         clock.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
+    }
+
+    private fun showGuide() {
+        val guide = CompanionLink.guidance
+        navTitle.text = guide?.first ?: "NAVIGATION   /   Maps"
+        navDetail.text = guide?.second.orEmpty()
+        navDetail.visibility = if (guide?.second.isNullOrBlank()) View.GONE else View.VISIBLE
+        shortcutsRow.visibility = if (guide == null) View.VISIBLE else View.GONE
     }
 
     private fun showTrack(t: MediaBridge.Track) {
@@ -279,14 +293,30 @@ class HomeActivity : Activity() {
             true
         }
 
-        val maps = panel(col(
-            label("NAVIGATION   /   Maps", 18, blue).weight(1f, false),
-            row(
+        navTitle = label("", 19, blue).apply {
+            setSingleLine(false)
+            maxLines = 2
+        }
+        navDetail = label("", 15, muted).apply {
+            setSingleLine(false)
+            maxLines = 2
+        }
+        shortcutsRow = row(
                 key("Home") { navigate(Prefs.home(this)) },
                 key("Work") { navigate(Prefs.work(this)) },
                 key("Places") { showPlaces() }
             ).band(48)
-        )) { openMaps() }
+        val maps = panel(col(
+            col(navTitle, navDetail, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
+            shortcutsRow
+        )) {
+            val guide = CompanionLink.guidance
+            if (guide == null) openMaps()
+            else AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+                .setTitle("Google Maps • phone")
+                .setMessage(guide.first + "\n" + guide.second)
+                .setPositiveButton("Close", null).show()
+        }
 
         title = label("", 20)
         artist = label("", 15, muted)

@@ -13,7 +13,36 @@ import com.civic.shared.CivicWire
 import java.io.*
 import kotlin.concurrent.thread
 
-class SessionAccess : NotificationListenerService()
+class SessionAccess : NotificationListenerService() {
+    companion object {
+        @Volatile var listener: SessionAccess? = null
+            private set
+    }
+
+    override fun onListenerConnected() { listener = this }
+    override fun onListenerDisconnected() { if (listener === this) listener = null }
+    override fun onDestroy() {
+        if (listener === this) listener = null
+        super.onDestroy()
+    }
+
+    // Query only while a trusted peer is connected and guidance sharing is on.
+    // Re-reading active state also covers a route started before the connection.
+    fun guidance(): Pair<String, String>? = runCatching {
+        val item = activeNotifications.orEmpty().asSequence()
+            .filter { it.packageName == "com.google.android.apps.maps" && it.isOngoing }
+            .filter { it.notification.category == Notification.CATEGORY_NAVIGATION ||
+                it.notification.channelId.orEmpty().contains("navigation", ignoreCase = true) }
+            .maxByOrNull { it.postTime } ?: return null
+        val extras = item.notification.extras
+        fun field(key: String) = extras.getCharSequence(key)?.toString()?.trim()?.take(150).orEmpty()
+        val title = field(Notification.EXTRA_TITLE)
+        val detail = field(Notification.EXTRA_TEXT).ifBlank { field(Notification.EXTRA_BIG_TEXT) }
+        val lines = listOf(title, detail, field(Notification.EXTRA_SUB_TEXT))
+            .filter { it.isNotBlank() }.distinct()
+        if (lines.isEmpty()) null else lines.first() to lines.drop(1).joinToString(" • ").take(180)
+    }.getOrNull()
+}
 
 class LinkService : Service(), LocationListener {
     companion object { @Volatile var status = "Disconnected" }
@@ -22,6 +51,7 @@ class LinkService : Service(), LocationListener {
     private var gps: LocationManager? = null
     @Volatile private var fix: Location? = null
     private var music = false
+    private var maps = false
     private val timeout = Runnable { stopSelf() }
 
     override fun onBind(i: Intent?) = null
@@ -34,6 +64,7 @@ class LinkService : Service(), LocationListener {
         if (socket != null) return START_NOT_STICKY
         try {
             val prefs = getSharedPreferences("link", MODE_PRIVATE)
+            maps = prefs.getBoolean("maps", false)
             music = prefs.getBoolean("music", false)
             val manager = getSystemService(LocationManager::class.java)
             val shareSpeed = prefs.getBoolean("gps", false) &&
@@ -75,7 +106,10 @@ class LinkService : Service(), LocationListener {
     private fun active(): MediaController? = if (!music) null else runCatching {
         val sessions = getSystemService(MediaSessionManager::class.java)!!
             .getActiveSessions(ComponentName(this, SessionAccess::class.java))
-        sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+        val available = sessions.filter { it.packageName != "com.google.android.apps.maps" }
+        available.firstOrNull { it.packageName == "com.spotify.music" }
+            ?: available.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: available.firstOrNull()
     }.getOrNull()
 
     private fun exchange(link: BluetoothSocket) {
@@ -85,6 +119,7 @@ class LinkService : Service(), LocationListener {
         check(input.readInt() == CivicWire.HELLO)
         val battery = getSystemService(BatteryManager::class.java)!!
         while (link.isConnected) {
+            val guide = if (maps) SessionAccess.listener?.guidance() else null
             val session = active()
             val metadata = session?.metadata
             val playing = session?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -96,12 +131,20 @@ class LinkService : Service(), LocationListener {
             output.writeBoolean(playing)
             output.writeUTF(metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().take(100))
             output.writeUTF(metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().take(100))
+            output.writeUTF(guide?.first.orEmpty())
+            output.writeUTF(guide?.second.orEmpty())
             output.flush()
             val command = input.readUnsignedByte()
             handler.removeCallbacks(timeout)
             handler.postDelayed(timeout, 8000)
             status = "Connected • " + (if (speed == null) "No GPS speed" else "GPS ready") +
-                (if (session == null) " • No media session" else " • Media ready")
+                (if (session == null) " • No media session" else " • Media ready") +
+                when {
+                    !maps -> ""
+                    SessionAccess.listener == null -> " • Grant notification access"
+                    guide == null -> " • Waiting for Maps guidance"
+                    else -> " • Maps active"
+                }
             val controls = session?.transportControls
             when (command) {
                 CivicWire.TOGGLE -> if (playing) controls?.pause() else controls?.play()

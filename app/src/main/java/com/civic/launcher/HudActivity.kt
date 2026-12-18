@@ -92,6 +92,7 @@ class HudActivity : Activity() {
     private lateinit var tripText: TextView
     private lateinit var clockText: TextView
     private lateinit var alertText: TextView
+    private lateinit var guidance: TextView
     private lateinit var trackText: TextView
     private lateinit var playBtn: TextView
     private lateinit var nightBtn: TextView
@@ -220,7 +221,15 @@ class HudActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(4) }
         }
 
-        val content = col(topBar, rpmBar, center, mediaStrip).apply {
+        guidance = text("", 18f, face = MEDIUM).apply {
+            setTextColor(mode.accent)
+            gravity = Gravity.CENTER
+            setSingleLine(false)
+            maxLines = 2
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+        }
+        val content = col(topBar, rpmBar, guidance, center, mediaStrip).apply {
             setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xFF05070B.toInt())
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
@@ -255,6 +264,12 @@ class HudActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
+        CompanionLink.onGuidance = {
+            val guide = CompanionLink.guidance
+            guidance.text = guide?.let { listOf(it.first, it.second).filter(String::isNotBlank).joinToString("   •   ") }.orEmpty()
+            guidance.visibility = if (guide == null) View.GONE else View.VISIBLE
+        }
+        CompanionLink.onGuidance?.invoke()
         MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
         if (NativeData.enabled(this)) nativeData.start()
         else {
@@ -264,6 +279,7 @@ class HudActivity : Activity() {
     }
 
     override fun onPause() {
+        CompanionLink.onGuidance = null
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }
