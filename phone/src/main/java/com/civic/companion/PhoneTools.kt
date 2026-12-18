@@ -67,7 +67,7 @@ class Spectrum(private val c:Context) {
             if (v.getFft(samples)!=Visualizer.SUCCESS) return ByteArray(0)
             val result=ByteArray(16)
             for (i in 1..127) {
-                val bin=(sqrt(i/128.0)*16).toInt().coerceIn(0,15)
+                val bin=(sqrt((i-1)/128.0)*16).toInt().coerceIn(0,15)
                 val size=abs(samples[i*2].toInt())+abs(samples[i*2+1].toInt())
                 result[bin]=max(result[bin].toInt(),(ln(1.0+size)*21).toInt().coerceAtMost(100)).toByte()
             }

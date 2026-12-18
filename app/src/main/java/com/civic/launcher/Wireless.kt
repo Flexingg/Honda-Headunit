@@ -61,6 +61,7 @@ object Wireless {
                     return@thread
                 }
                 check(!cancelled.get())
+                requireNotNull(apk)
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 dir.mkdirs()
                 val dest = File.createTempFile("Civic-"+apk.versionCode+"-", ".apk",dir)

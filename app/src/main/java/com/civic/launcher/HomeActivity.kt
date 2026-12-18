@@ -70,6 +70,65 @@ class HomeActivity : Activity() {
     private var lastPinnedKey = ""
     private val content by lazy { build() }
 
+    private lateinit var gauges:Instruments
+    private lateinit var gaugeKey:TextView
+    private lateinit var carBody:View
+    private lateinit var scenery:Horizon
+    private lateinit var routeLine:android.widget.ProgressBar
+    private lateinit var tripLine:android.widget.ProgressBar
+    private val progress=com.civic.shared.RouteProgress()
+    private var percent:Int?=null
+    private var accent=0
+    private lateinit var badgeText:TextView
+    private fun instrumentPanel() {
+        val full=rendered?.focus==Panel.CAR
+        val active=full && options.getBoolean("gauges",false)
+        gaugeKey.visible(full)
+        gaugeKey.text=if(active) "Car" else "Dials"
+        gauges.visible(active)
+        carBody.visible(!active)
+        gauges.speed=speed.text.toString()
+        gauges.unit=speedUnit.text.toString().trim()
+        gauges.source=obdState.text.toString()
+        gauges.left=CompanionLink.battery?.toString() ?: "--"
+        val useRevs=options.getBoolean("revs",false)
+        gauges.rightLabel=if(useRevs) "RPM" else "ROUTE %"
+        gauges.right=if(useRevs) rpm.text.toString().substringBefore(" ").toIntOrNull()?.toString() ?: "--"
+            else percent?.toString() ?: "--"
+        gauges.invalidate()
+    }
+    private fun appearance(t:MediaBridge.Track?=CompanionLink.track) {
+        val tone=if(options.getBoolean("album",false)) t?.art?.let { com.civic.shared.albumAccent(it,mode.accent) } ?: mode.accent else mode.accent
+        if(tone==accent)return
+        accent=tone
+        gauges.accent=tone
+        gauges.invalidate()
+        for(v in listOf(badgeText,focusTitle,rpm,arrow,guideHeading,navTitle)) v.setTextColor(tone)
+        if(mode==DisplayMode.RACE) speed.setTextColor(tone)
+        for (section in listOf(shortcuts,top,focusBar)) {
+            val group=section as android.view.ViewGroup
+            for(i in 0 until group.childCount) (group.getChildAt(i) as? TextView)?.let { v ->
+                if(v.isClickable && i!=0) v.setTextColor(tone)
+            }
+        }
+        val panelColor=if(options.getBoolean("album",false)) android.graphics.Color.rgb(
+            android.graphics.Color.red(tone)/10,android.graphics.Color.green(tone)/10,android.graphics.Color.blue(tone)/10) else mode.panel
+        cluster.background=mode.surface(panelColor,px(1).coerceAtLeast(1))
+        maps.background=mode.surface(panelColor,px(1).coerceAtLeast(1))
+    }
+    private fun optionsDialog() {
+        val names=arrayOf("Startup lights and dial sweep","Dynamic skyline","Match dashboard to album","Show RPM on right dial")
+        val keys=arrayOf("welcome","sky","album","revs")
+        AlertDialog.Builder(this).setTitle("Appearance").setMultiChoiceItems(names,
+            BooleanArray(keys.size){options.getBoolean(keys[it],it==0)}) { _,i,checked ->
+                options.edit().putBoolean(keys[i],checked).apply()
+                scenery.visible(options.getBoolean("sky",false))
+                scenery.refresh()
+                accent=0
+                appearance()
+                instrumentPanel()
+            }.setPositiveButton("Done",null).show()
+    }
     private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
     private fun showNative() {
         val data = nativeData
@@ -81,6 +140,7 @@ class HomeActivity : Activity() {
         rpmBar.visibility = View.GONE
         val trip = CompanionLink.drive.trip
         rpm.text = if (options.getBoolean("trip",true) && trip.isNotEmpty()) trip else "Course   ${data.heading}       Altitude   ${data.altitude}"
+        instrumentPanel()
     }
 
     private val tick = object : BroadcastReceiver() {
@@ -98,13 +158,16 @@ class HomeActivity : Activity() {
         val revs = if (connected) d.rpm else Float.NaN
         rpmBar.setRpm(revs)
         rpm.text = if (revs.isNaN()) "-- RPM" else "${revs.toInt()} RPM"
+        instrumentPanel()
         if (!connected) {
             speed.text = "--"
+            instrumentPanel()
             carLine.text = "Car stats unavailable"
             carLine.setTextColor(0xFFBCD0E5.toInt())
             return@listener
         }
         speed.text = CarBus.speed(this, d)
+        instrumentPanel()
         speedUnit.text = " " + CarBus.speedUnit(this)
         if (d.alerts.isNotEmpty()) {
             carLine.text = "⚠ " + d.alerts.first()
@@ -121,8 +184,16 @@ class HomeActivity : Activity() {
         MediaBridge.register(this)
         if (!NativeData.enabled(this)) startService(Intent(this, ObdService::class.java))
         nightScrim = glassScreen(content)
+        if(b==null && !welcomed && options.getBoolean("welcome",true)) {
+            welcomed=true
+            val intro=Welcome(this,mode)
+            intro.setOnClickListener { intro.visibility=View.GONE }
+            addContentView(intro,android.view.ViewGroup.LayoutParams(-1,-1))
+            intro.postDelayed({ intro.visibility=View.GONE },1450)
+        }
     }
 
+    companion object { private var welcomed=false }
     private val mode by lazy { Prefs.displayMode(this) }
     private var themeId = -1
     private var lastWallpaper: String? = null
@@ -221,6 +292,7 @@ class HomeActivity : Activity() {
         maps.visible(layout.maps)
         music.visible(layout.music)
 
+        instrumentPanel()
         val wideCar = !layout.side
         speed.resize(if (wideCar) 108 else 69)
         speedUnit.resize(if (wideCar) 23 else 16)
@@ -245,8 +317,8 @@ class HomeActivity : Activity() {
     }
 
     private fun modeMenu() {
-        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf("Vehicle style","Wireless update")) { _,i ->
-            if (i==0) chooseDisplayMode { recreate() } else Wireless.listen(this)
+        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf("Vehicle style","Wireless update","Appearance")) { _,i ->
+            when(i) { 0 -> chooseDisplayMode { recreate() }; 1 -> Wireless.listen(this); else -> optionsDialog() }
         }.show()
     }
 
@@ -303,6 +375,7 @@ class HomeActivity : Activity() {
         clock.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
         focusClock.text = clock.text
         bannerClock.text = clock.text
+        scenery.refresh()
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
     }
 
@@ -320,6 +393,13 @@ class HomeActivity : Activity() {
             ("Map preview" to "Tap for the shared phone view") else null
         val primary = guide?.first.orEmpty()
         val detail = guide?.second.orEmpty()
+        scenery.refresh()
+        percent=progress.update(CompanionLink.drive.source,CompanionLink.guidance?.first.orEmpty(),detail)
+        for(line in listOf(routeLine,tripLine)) {
+            line.visible(percent!=null)
+            line.progress=percent ?: 0
+        }
+        instrumentPanel()
         val icon = Maneuver.icon(primary+" "+detail)
         arrow.visible(icon.isNotEmpty())
         arrow.text = icon
@@ -332,7 +412,7 @@ class HomeActivity : Activity() {
         val changed = guideHeading.text.toString() != guide?.first.orEmpty()
         guideHeading.text = guide?.first.orEmpty()
         val status = if (CompanionLink.previewLive) "Delayed preview  ·  Follow phone guidance" else ""
-        guideBody.text = listOf(if (CompanionLink.guidance == null) "" else detail,status,CompanionLink.drive.source,CompanionLink.drive.weather)
+        guideBody.text = listOf(if (CompanionLink.guidance == null) "" else detail,percent?.let { "$it% since guidance began" }.orEmpty(),status,CompanionLink.drive.source,CompanionLink.drive.weather)
             .filter { it.isNotBlank() }.joinToString("\n\n")
         guideBody.visible(guideBody.text.isNotBlank())
         if (changed) fullGuide.scrollTo(0, 0)
@@ -343,6 +423,7 @@ class HomeActivity : Activity() {
 
     private fun showTrack(t: MediaBridge.Track) {
         music.bind(t)
+        appearance(t)
         val now = android.os.SystemClock.elapsedRealtime()
         dashboard.playback(t.playing, t !== MediaBridge.empty, now)
         content.removeCallbacks(expirePause)
@@ -511,10 +592,14 @@ class HomeActivity : Activity() {
         queueKey = key("Up next",1.35f) { openQueue() }
         listsKey=key("Playlists",1.45f) { phoneAction("list:0") }
         saveKey=key("Save",1.05f) { phoneAction("save:"+CompanionLink.track?.generation) }
+        gaugeKey=key("Dials",1.3f) {
+            options.edit().putBoolean("gauges",!options.getBoolean("gauges",false)).apply()
+            instrumentPanel()
+        }
         focusBar = row(
             key("Back", 1.3f, true) { focus(null) },
             focusTitle.weight(4.6f),
-            listsKey,saveKey,queueKey,
+            listsKey,saveKey,queueKey,gaugeKey,
             focusClock.weight(1.3f)
         ).band(50)
         focusBar.visible(false)
@@ -529,7 +614,15 @@ class HomeActivity : Activity() {
         instruction = label("",21)
         secondary = label("",16,muted)
         bannerClock = label("",21).apply { gravity = Gravity.CENTER }
-        banner = row(arrow.weight(.65f),col(instruction,secondary,gravity=Gravity.CENTER_VERTICAL).weight(6f),
+        fun progressLine() = android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            max=100
+            progressDrawable=android.graphics.drawable.ClipDrawable(android.graphics.drawable.ColorDrawable(blue),Gravity.LEFT,android.graphics.drawable.ClipDrawable.HORIZONTAL)
+            band(4)
+            visibility=View.GONE
+        }
+        routeLine=progressLine()
+        tripLine=progressLine()
+        banner = row(arrow.weight(.65f),col(instruction,secondary,routeLine,gravity=Gravity.CENTER_VERTICAL).weight(6f),
             bannerClock.weight(1f)).apply {
             background = mode.surface(0xff0c2138.toInt(),px(1))
             setPadding(px(10),0,px(6),0)
@@ -541,6 +634,7 @@ class HomeActivity : Activity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
         }
+        badgeText=badge
         obdState = label("", 14, muted).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         carArt = StudioCar(this,mode)
         speed = label("--", 69).apply {
@@ -554,10 +648,15 @@ class HomeActivity : Activity() {
         rpm = label("-- RPM", 16, blue)
         rpmBar = RpmBarView(this)
         carLine = label("", 16)
+        carBody=row(col(speed,speedUnit,gravity=Gravity.CENTER).weight(1f),carArt.weight(2.1f))
+        gauges=Instruments(this)
+        scenery=Horizon(this).apply { refresh(); visible(options.getBoolean("sky",false)) }
+        val body=android.widget.FrameLayout(this).apply {
+            for (v in listOf(scenery,carBody,gauges)) addView(v,android.widget.FrameLayout.LayoutParams(-1,-1))
+        }
         cluster = panel(col(
             row(badge.weight(1f), obdState.weight(1.35f)).band(28),
-            row(col(speed, speedUnit, gravity = Gravity.CENTER).weight(1f),
-                carArt.weight(2.1f)).weight(1f, false),
+            body.weight(1f,false),
             row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
             carLine.band(36)
         )) { focus(Panel.CAR) }
@@ -574,7 +673,7 @@ class HomeActivity : Activity() {
             setSingleLine(false)
             maxLines = 2
         }
-        briefGuide = col(navTitle, navDetail, gravity = Gravity.CENTER_VERTICAL)
+        briefGuide = col(navTitle, navDetail, tripLine, gravity = Gravity.CENTER_VERTICAL)
         guideHeading = label("", 36, blue).apply { setSingleLine(false) }
         guideBody = label("", 24, muted).apply {
             setSingleLine(false)
