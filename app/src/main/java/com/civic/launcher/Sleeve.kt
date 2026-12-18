@@ -11,7 +11,7 @@ import kotlin.math.*
 /** Album-led color, with a fixed dark surface behind the controls. */
 class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGroup(c) {
     private val u = min(resources.displayMetrics.widthPixels/800f, resources.displayMetrics.heightPixels/480f)
-    private fun label(bold: Boolean) = TextView(c).apply {
+    private fun label(bold: Boolean) = TextView(context).apply {
         typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         setTextColor(if (bold) Color.WHITE else 0xffd4dce9.toInt())
         includeFontPadding = false
@@ -109,7 +109,8 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
         val left = if (full) tx else pad
         val span = w-pad-left
         val line = if (full) 40f*u else if (compact) 23f*u else 27f*u
-        val block = min(top,if (full) 90f*u else if (compact) 26f*u else 56f*u)
+        val two = !compact && song.paint.measureText(song.text.toString()) > w-pad-tx
+        val block = min(top - line,song.textSize * (if (two) 2.55f else 1.32f)).coerceAtLeast(1f)
         showStatus = !compact && top >= block + line + 44*u
         val start = max(0f,(top-block-line+(if (showStatus) 32f*u else 0f))/2f)
         statusX = tx
