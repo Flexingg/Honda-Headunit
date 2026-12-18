@@ -1,4 +1,16 @@
 # Civic Launcher
+
+## Vehicle Discovery • parked test
+
+The separate `discovery-debug.apk` installs as **Vehicle Discovery** beside Civic. It does not register as Home and needs no phone, network or OBD adapter. The same screen is included under launcher Settings. Each app stores its own results, so complete all tests in one app. Storage access is for optional text export.
+
+1. Park securely, set the parking brake and start with doors, windows and trunk closed. Stay parked. Use a helper for the far doors or trunk and keep hands clear of moving windows.
+2. Record **No change** first. Tap Capture five times without changing anything. Wait for each prompt.
+3. Choose one test. Hold the requested state before tapping Capture and keep it steady for about 1.5 seconds. Use closed, open, closed, open, closed. Use off/on for headlights and closed/halfway for windows. Skip absent equipment. Restart repeats a test. Leaving the activity discards incomplete holds.
+4. Open **Report**. Photograph the inventory and results, or use **Save TXT** for a timestamped report in Download. A new completed test replaces that item's previous result.
+5. Treat a pattern as a candidate only. Check other doors for the same pattern, and repeat with cabin lighting unchanged. Brightness or a light sensor can track a lamp instead of a latch. Halfway does not establish a calibrated window percentage.
+
+This screen reads Android sensor samples, display configuration and any accessible numeric body-related System settings. It sends no car commands. Missing or noisy readings cannot confirm a closed door. Android Auto's projected Car Hardware API requires a compatible host session on the phone and does not list door or window positions. The head-unit report leaves those projection capabilities untested.
 ## Civic Companion preview (1.2)
 
 The head unit and phone are separate installs. Build both with `./gradlew assembleDebug`. Install `app-debug.apk` on the parked Honda and `phone-debug.apk` on an Android 8+ phone. Keep the factory launcher accessible. CI debug signing keys may differ across builds.

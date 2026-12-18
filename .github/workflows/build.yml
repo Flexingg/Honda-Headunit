@@ -24,6 +24,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Test discovery comparisons
+        run: ./gradlew :discovery:testDebugUnitTest
+
       - name: Build Debug and Release APKs
         run: ./gradlew assembleDebug assembleRelease --stacktrace
 
@@ -41,5 +44,13 @@ jobs:
         with:
           name: civic-phone-companion
           path: phone/build/outputs/apk/debug/phone-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload standalone head unit discovery app
+        uses: actions/upload-artifact@v4
+        with:
+          name: civic-vehicle-discovery
+          path: discovery/build/outputs/apk/debug/discovery-debug.apk
           if-no-files-found: error
           retention-days: 30
