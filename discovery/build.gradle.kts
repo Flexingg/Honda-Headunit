@@ -7,12 +7,13 @@ android {
     namespace = "com.civic.discovery"
     compileSdk = 34
     sourceSets["main"].java.srcDir("../vehicle")
+    sourceSets["test"].java.srcDir("../wire")
     defaultConfig {
         applicationId = "com.civic.discovery"
         minSdk = 17
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8

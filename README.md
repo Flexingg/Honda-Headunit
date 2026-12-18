@@ -1,5 +1,15 @@
 # Civic Launcher
 
+## Launcher 1.4 and phone 1.1
+
+Install both APKs from the same build. The Bluetooth frame changed, so earlier companions cannot connect. Leave the factory launcher available while testing. Preserve your settings and the working APKs if Android reports a signing mismatch.
+
+- Volume is controlled by the car. The Home player shows thumbnail artwork, position and duration when supplied by the media session. Drag the progress thumb while parked to seek on supported tracks. The HUD timeline is read-only. Unknown durations hide the timeline.
+- In launcher Settings → Vehicle Discovery, **Live** records raw 65536, 65537 and 65541 events for up to two minutes. Stop & save stores the latest recording. Fields show observed values, ranges, event counts and change counts. A quiet field can be an on-change sensor. No units or vehicle state are inferred from vendor fields.
+- Each guided test now records transitions from the start of the first hold to the end of the fifth. Position the item before each tap. The log marks hold boundaries. Repeating a test replaces its last result. Use No change before testing a door. Reports cap individual logs to limit storage on the head unit.
+- With GPS sharing enabled, a separate series pairs the first raw speed pulse field with recent phone speed once per second using receipt times. This is for analysis only. No speed calibration or change to the speedometer is applied.
+- Use **Report → Send to phone** in the launcher. The phone stores only its latest complete report privately. Look for the received timestamp, then choose **Save latest report as TXT** or **Share latest report**. Transfers are manual, limited to 256 KiB and don't include GPS coordinates, song titles or directions. Resend after interruption. The separate Discovery APK still works offline, with local export only.
+
 ## Vehicle Discovery • parked test
 
 The separate `discovery-debug.apk` installs as **Vehicle Discovery** beside Civic. It does not register as Home and needs no phone, network or OBD adapter. The same screen is included under launcher Settings. Each app stores its own results, so complete all tests in one app. Storage access is for optional text export.
@@ -11,13 +21,13 @@ The separate `discovery-debug.apk` installs as **Vehicle Discovery** beside Civi
 5. Treat a pattern as a candidate only. Check other doors for the same pattern, and repeat with cabin lighting unchanged. Brightness or a light sensor can track a lamp instead of a latch. Halfway does not establish a calibrated window percentage.
 
 This screen reads Android sensor samples, display configuration and any accessible numeric body-related System settings. It sends no car commands. Missing or noisy readings cannot confirm a closed door. Android Auto's projected Car Hardware API requires a compatible host session on the phone and does not list door or window positions. The head-unit report leaves those projection capabilities untested.
-## Civic Companion preview (1.2)
+## Civic Companion setup
 
 The head unit and phone are separate installs. Build both with `./gradlew assembleDebug`. Install `app-debug.apk` on the parked Honda and `phone-debug.apk` on an Android 8+ phone. Keep the factory launcher accessible. CI debug signing keys may differ across builds.
 
 1. **Car stats** opens a live, read-only head-unit report. Check the GPS provider and Android sensor list before adding the phone. No GPS fix, a missing sensor or denied access is shown as unavailable. Ambient light, air pressure and ambient temperature are Android sensors, not engine readings. No private Honda bus access is assumed.
 2. Pair the devices through Honda HandsFreeLink. In **Phone & audio → Companion**, explicitly select the paired phone. The selected device can reconnect until you turn off the link there. Some factory systems do not expose HandsFreeLink pairings or a usable Bluetooth serial service to Android apps.
-3. On the phone open **Civic Companion**. For the first test leave both optional switches off. Tap **Connect to paired Honda**, grant Nearby devices access, then choose Honda. Both screens should show a connection and Car stats should show phone battery.
+3. On the phone open **Civic Companion**. For the first test leave all optional switches off. Tap **Connect to paired Honda**, grant Nearby devices access, then choose Honda. Both screens should show a connection and Car stats should show phone battery.
 4. Stop sharing before changing options. For GPS fallback enable precise location, then reconnect. For music grant notification access only if comfortable with this broad Android permission. The app queries active media sessions for title, artist, play state and playback controls. Optionally enable Google Maps directions before connecting. Navigation text can include addresses. Only ongoing Google Maps guidance fields are forwarded, without notification history. Start navigation on the phone. The Maps card shows guidance instead of shortcuts and the HUD adds a guidance line. Ending guidance restores the shortcuts. Spotify has priority among active sessions. Select Honda Bluetooth Audio or Android Auto separately for sound.
 5. Check **Drive HUD**, then stop sharing. Phone readings should disappear within a few seconds. The phone service runs during a user-started session and stops on disconnect. No coordinates or paired-device identifiers are transmitted in telemetry. No cloud or internet access is required.
 
@@ -45,7 +55,7 @@ The release APK is R8-shrunk and has no libraries besides the Kotlin stdlib.
 Sideload the APK with your Honda hack or `adb install -r app-release.apk`, open **Civic** from the app list and keep the factory default during testing.
 
 ## What it does
-- Home: clock/date with quick controls (volume −/+, Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work/Saved Places navigation, blue 2016 Civic sedan with live speed, RPM bar, warning alerts and a dedicated Drive HUD button, phone, app drawer, and an optional pinned favorites dock
+- Home: clock/date with quick controls (Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work/Saved Places navigation, blue 2016 Civic sedan with live speed, RPM bar, warning alerts and a dedicated Drive HUD button, phone, app drawer, and an optional pinned favorites dock
 - Drive Mode HUD: minimalist low-glare highway/night screen with segmented RPM shift bar, giant digital speedo, boost/coolant/volts/trip readouts, and a slim bottom media strip
 - Apps drawer: long-press any app to pin up to 4 favorites to Home or hide unused factory apps
 - Car stats & OBD Pro: 10 live gauges (speed, RPM, boost/vac PSI, coolant, intake, throttle, load, fuel, battery voltage, live MPG/L per 100km), trip computer (distance, duration, avg/max speed, avg economy, reset), Check Engine DTC scanner & clearer (Mode 03/04), overheat/low-battery/low-fuel alerts, and an offline OBD Simulator mode

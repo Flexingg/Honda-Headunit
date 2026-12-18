@@ -16,7 +16,9 @@ import android.view.KeyEvent
  *              falling back to a plain MEDIA_BUTTON broadcast.
  */
 object MediaBridge {
-    data class Track(val title: String, val artist: String, val playing: Boolean)
+    data class Track(val title: String, val artist: String, val playing: Boolean,
+        val duration: Long = 0, val position: Long = -1, val seekable: Boolean = false,
+        val generation: Int = 0, val art: android.graphics.Bitmap? = null)
 
     var listener: ((Track) -> Unit)? = null
     var last = Track("Nothing playing", "Tap to open music", false); private set

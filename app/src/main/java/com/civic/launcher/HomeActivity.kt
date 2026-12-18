@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -27,9 +26,11 @@ class HomeActivity : Activity() {
     private lateinit var shortcutsRow: View
     private lateinit var clock: TextView
     private lateinit var date: TextView
+    private lateinit var cover: ImageView
     private lateinit var title: TextView
     private lateinit var artist: TextView
-    private lateinit var playBtn: TextView
+    private lateinit var playBtn: Transport
+    private lateinit var timeline: Timeline
     private lateinit var rpm: TextView
     private lateinit var rpmBar: RpmBarView
     private lateinit var speed: TextView
@@ -151,13 +152,13 @@ class HomeActivity : Activity() {
     }
 
     private fun showTrack(t: MediaBridge.Track) {
-        title.text = t.title; artist.text = t.artist
-        playBtn.text = if (t.playing) "Pause" else "Play / II"
-    }
+        if (title.text.toString() != t.title) title.text = t.title
+        if (artist.text.toString() != t.artist) artist.text = t.artist
+        if (cover.tag !== t.art) { cover.setImageBitmap(t.art); cover.tag = t.art }
+        cover.visibility = if (t.art == null) View.GONE else View.VISIBLE
+        playBtn.playing = t.playing
+        timeline.bind(t)
 
-    private fun adjustVolume(dir: Int) {
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
     }
 
     private fun toggleNightMode() {
@@ -252,10 +253,8 @@ class HomeActivity : Activity() {
         nightBtn = key(NightMode.glyph(this)) { toggleNightMode() }
         nightBtn.contentDescription = "Toggle day or night"
         val top = row(
-            clock.weight(1.45f), date.weight(2.25f),
+            clock.weight(1.5f), date.weight(2.8f),
             key("Mode") { chooseDisplayMode { recreate() } },
-            key("VOL −") { adjustVolume(AudioManager.ADJUST_LOWER) },
-            key("VOL +") { adjustVolume(AudioManager.ADJUST_RAISE) },
             nightBtn,
             key("Settings", 1.4f) { startActivity(Intent(this, SettingsActivity::class.java)) }
         ).band(50)
@@ -320,14 +319,20 @@ class HomeActivity : Activity() {
 
         title = label("", 20)
         artist = label("", 15, muted)
-        playBtn = key("Play", primary = true) { MediaBridge.playPause(this) }
+        cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(px(64), -1).apply { rightMargin = px(12) }
+        }
+        playBtn = Transport(this, 0, blue) { MediaBridge.playPause(this) }
+        timeline = Timeline(this, blue, true)
         val music = panel(col(
-            col(title, artist, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
-            row(key("Prev") { MediaBridge.prev(this) }, playBtn,
-                key("Next") { MediaBridge.next(this) }).band(48)
+            row(cover, col(title, artist, gravity = Gravity.CENTER_VERTICAL).weight(1f)).weight(1f, false),
+            timeline.band(42),
+            row(Transport(this, -1, blue) { MediaBridge.prev(this) }.weight(1f), playBtn.weight(1f),
+                Transport(this, 1, blue) { MediaBridge.next(this) }.weight(1f)).band(48)
         )) { openMusic() }
 
-        val side = col(maps.weight(1f, false), View(this).band(6), music.weight(1.25f, false))
+        val side = col(maps.weight(1f, false), View(this).band(6), music.weight(1.5f, false))
         val center = row(cluster.weight(1.32f), View(this).apply {
             layoutParams = LinearLayout.LayoutParams(px(6), -1)
         }, side.weight(1f)).weight(1f, false)

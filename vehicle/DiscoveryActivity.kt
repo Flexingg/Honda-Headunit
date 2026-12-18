@@ -29,6 +29,54 @@ class DiscoveryActivity : Activity() {
     private lateinit var report: Button
     private lateinit var reset: Button
     private var busy = false
+    private lateinit var live: Button
+    private var monitor: AlertDialog? = null
+    private var monitoring = false
+    private var until = 0L
+    private val pulse = object : Runnable {
+        override fun run() {
+            val now = SystemClock.elapsedRealtime()
+            val gps = ReportLink.gps?.invoke()
+            val trace = unit.trace ?: return
+            trace.tick(now, gps)
+            if (monitoring) {
+                if (now >= until) { monitor?.dismiss(); return }
+                monitor?.setTitle("Live   •   ${(until-now+999)/1000}s   •   Phone ${gps ?: "—"} km/h")
+                monitor?.setMessage(trace.summary(now))
+            }
+            handler.postDelayed(this, 250)
+        }
+    }
+    private fun startTrace() {
+        val now = SystemClock.elapsedRealtime()
+        unit.trace = Trace(now)
+        until = now + 120000
+        handler.removeCallbacks(pulse)
+        handler.post(pulse)
+    }
+    private fun stopTrace() {
+        handler.removeCallbacks(pulse)
+        unit.trace = null
+    }
+    private fun showLive() {
+        monitoring = true
+        startTrace()
+        monitor = AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Live • up to two minutes")
+            .setMessage("Waiting for sensor events…")
+            .setPositiveButton("Stop & save", null).show().also { dialog ->
+                dialog.setOnDismissListener {
+                    if (monitoring) finishLive()
+                }
+            }
+    }
+    private fun finishLive() {
+        monitoring = false
+        saved.edit().putString("live", unit.trace?.report(SystemClock.elapsedRealtime())).apply()
+        stopTrace()
+        monitor = null
+        Toast.makeText(this, "Live trace saved in Report", Toast.LENGTH_SHORT).show()
+    }
 
     private fun label(size: Int, color: String) = TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size).toFloat())
@@ -55,9 +103,10 @@ class DiscoveryActivity : Activity() {
         body.addView(top,-1,px(56))
         val tools = LinearLayout(this)
         choose = button("Choose test") { select() }
-        reset = button("Restart") { holds.clear(); render() }
+        reset = button("Restart") { stopTrace(); holds.clear(); render() }
         report = button("Report") { showReport() }
-        listOf(choose, reset, report).forEach { tools.addView(it, LinearLayout.LayoutParams(0,-1,1f)) }
+        live = button("Live") { showLive() }
+        listOf(choose, reset, live, report).forEach { tools.addView(it, LinearLayout.LayoutParams(0,-1,1f)) }
         body.addView(tools,-1,px(60))
         prompt = label(23, "#FFFFFF")
         body.addView(prompt,-1,px(82))
@@ -76,6 +125,12 @@ class DiscoveryActivity : Activity() {
     }
 
     override fun onPause() {
+        if (monitoring) {
+            val dialog = monitor
+            finishLive()
+            dialog?.dismiss()
+        }
+        stopTrace()
         handler.removeCallbacksAndMessages(null)
         unit.stop()
         if (holds.size < 5) holds.clear()
@@ -84,6 +139,7 @@ class DiscoveryActivity : Activity() {
     }
 
     private fun lock(on: Boolean) {
+        live.isEnabled = !on && unit.trace == null
         busy = on
         listOf(choose, capture, report, reset).forEach { it.isEnabled = !on }
     }
@@ -91,10 +147,11 @@ class DiscoveryActivity : Activity() {
     private fun select() {
         val labels = tests.map { if (saved.contains(it)) "$it  •  recorded" else it }
         AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Parked tests")
-            .setItems(labels.toTypedArray()) { _, i -> index = i; holds.clear(); render() }.show()
+            .setItems(labels.toTypedArray()) { _, i -> stopTrace(); index = i; holds.clear(); render() }.show()
     }
 
     private fun render() {
+        live.isEnabled = unit.trace == null
         val name = tests[index]
         if (holds.size == 5) {
             prompt.text = "$name   /   recorded"
@@ -120,6 +177,8 @@ class DiscoveryActivity : Activity() {
 
     private fun sample() {
         if (busy) return
+        if (holds.isEmpty()) startTrace()
+        unit.trace?.mark(SystemClock.elapsedRealtime(), "hold ${holds.size+1} starts")
         lock(true)
         capture.text = "Hold steady…"
         val frames = mutableListOf<Snapshot>()
@@ -128,7 +187,8 @@ class DiscoveryActivity : Activity() {
                 frames.add(unit.snapshot())
                 if (frames.size < 6) { handler.postDelayed(this, 200); return }
                 holds.add(Comparison.stable(frames, unit.tolerance))
-                if (holds.size == 5) saveResult()
+                unit.trace?.mark(SystemClock.elapsedRealtime(), "hold ${holds.size} ends")
+                if (holds.size == 5) { saveResult(); stopTrace() }
                 lock(false)
                 render()
             }
@@ -156,12 +216,13 @@ class DiscoveryActivity : Activity() {
             }
             append("Stable channels: ${common.joinToString().ifEmpty { "none" }}")
         }
-        saved.edit().putString(tests[index], text).apply()
+        val trace = unit.trace?.report(SystemClock.elapsedRealtime()).orEmpty()
+        saved.edit().putString(tests[index], text).putString("trace-$index", trace).apply()
     }
 
     private fun showReport() {
         val text = buildString {
-            append("Civic Discovery 1  •  ${Build.MODEL}  •  Android ${Build.VERSION.RELEASE}\n")
+            append("Civic Discovery 2  •  ${Build.MODEL}  •  Android ${Build.VERSION.RELEASE}\n")
             append(unit.inventory())
             append("Current readings: \n")
             unit.snapshot().forEach { (id, v) -> append("$id = $v\n") }
@@ -170,12 +231,22 @@ class DiscoveryActivity : Activity() {
             append(runCatching { gps?.allProviders?.contains("gps") }.getOrNull()?.toString() ?: "unknown")
             append("\nAndroid Auto hardware: not queried by this head-unit test.\n")
             append("Rest / changed / rest / changed / rest. Correlations only.\n")
-            for (test in tests) if (saved.contains(test)) append("\n$test\n${saved.getString(test,"")}\n")
-            if (tests.none { saved.contains(it) }) append("\nNo completed tests.")
+            saved.getString("live", null)?.let { append("\nLast live recording\n$it\n") }
+            for ((i, test) in tests.withIndex()) if (saved.contains(test)) {
+                append("\n$test\n${saved.getString(test,"")}\n${saved.getString("trace-$i","")}\n")
+            }
+            if (!saved.contains("live") && tests.none { saved.contains(it) }) append("\nNo completed tests.")
         }
         val display = label(16, "#DCEBFF").apply { this.text = text; setPadding(px(16),0,px(16),0) }
         AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
-            .setTitle("Vehicle Discovery • report")
+            .setTitle("Report  " + ReportLink.status)
+            .apply {
+                ReportLink.send?.let { send ->
+                    setNegativeButton("Send to phone") { _, _ ->
+                        Toast.makeText(this@DiscoveryActivity, send(text), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             .setView(ScrollView(this).apply { addView(display) })
             .setPositiveButton("Close",null)
             .setNeutralButton("Save TXT") { _, _ ->

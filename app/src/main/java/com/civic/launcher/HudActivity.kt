@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.media.AudioManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -94,7 +93,8 @@ class HudActivity : Activity() {
     private lateinit var alertText: TextView
     private lateinit var guidance: TextView
     private lateinit var trackText: TextView
-    private lateinit var playBtn: TextView
+    private lateinit var playBtn: Transport
+    private lateinit var timeline: Timeline
     private lateinit var nightBtn: TextView
     private var nightScrim: View? = null
 
@@ -206,19 +206,18 @@ class HudActivity : Activity() {
         val center = row(speedCol, sideCol, gravity = Gravity.CENTER_VERTICAL).weight(1f, false)
 
         // Slim bottom media strip
-        trackText = text("Nothing playing", 14f, 0.85f).weight(1f)
-        val playPill = pill("▶", 38, 15f) { MediaBridge.playPause(this) }
-        playBtn = playPill.getChildAt(0) as TextView
+        trackText = text("Nothing playing", 15f, 0.95f)
+        timeline = Timeline(this, mode.accent, false).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(22))
+        }
+        playBtn = Transport(this, 0, mode.accent) { MediaBridge.playPause(this) }
         val mediaStrip = glass(row(
-            trackText,
-            pill("−", 36, 16f) { adjustVolume(AudioManager.ADJUST_LOWER) },
-            pill("+", 36, 16f) { adjustVolume(AudioManager.ADJUST_RAISE) },
-            pill("⏮", 38, 15f) { MediaBridge.prev(this) },
-            playPill,
-            pill("⏭", 38, 15f) { MediaBridge.next(this) },
-            gravity = Gravity.CENTER_VERTICAL
-        ), 8).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(4) }
+            col(trackText, timeline, gravity = Gravity.CENTER_VERTICAL).weight(6f),
+            Transport(this, -1, mode.accent) { MediaBridge.prev(this) }.weight(1f),
+            playBtn.weight(1f),
+            Transport(this, 1, mode.accent) { MediaBridge.next(this) }.weight(1f)
+        ), 6).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(60)).apply { topMargin = dp(4) }
         }
 
         guidance = text("", 18f, face = MEDIUM).apply {
@@ -296,12 +295,9 @@ class HudActivity : Activity() {
 
     private fun showTrack(t: MediaBridge.Track) {
         trackText.text = if (t.artist.isBlank()) t.title else "${t.title}  ·  ${t.artist}"
-        playBtn.text = if (t.playing) "❚❚" else "▶"
-    }
+        playBtn.playing = t.playing
+        timeline.bind(t)
 
-    private fun adjustVolume(dir: Int) {
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
-        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
     }
 
     private fun toggleNightMode() {

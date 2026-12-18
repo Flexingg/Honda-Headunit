@@ -9,7 +9,9 @@ import android.media.MediaMetadata
 import android.media.session.*
 import android.os.*
 import android.service.notification.NotificationListenerService
-import com.civic.shared.CivicWire
+import com.civic.shared.*
+import android.graphics.Bitmap
+import android.util.AtomicFile
 import java.io.*
 import kotlin.concurrent.thread
 
@@ -112,17 +114,52 @@ class LinkService : Service(), LocationListener {
             ?: available.firstOrNull()
     }.getOrNull()
 
+    private fun thumbnail(metadata: MediaMetadata?): ByteArray = runCatching {
+        val image = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: return ByteArray(0)
+        val small = Bitmap.createScaledBitmap(image, 112, 112, true)
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 76, out)
+        if (small !== image) small.recycle()
+        out.toByteArray().takeIf { it.size <= 16384 } ?: ByteArray(0)
+    }.getOrDefault(ByteArray(0))
+
+    private fun saveReport(data: ByteArray) {
+        val file = AtomicFile(File(filesDir, "CivicDiscovery.txt"))
+        val stream = file.startWrite()
+        try { stream.write(data); file.finishWrite(stream) }
+        catch (e: Exception) { file.failWrite(stream); throw e }
+    }
+
     private fun exchange(link: BluetoothSocket) {
         link.connect()
         val input = DataInputStream(link.inputStream)
         val output = DataOutputStream(BufferedOutputStream(link.outputStream))
         check(input.readInt() == CivicWire.HELLO)
         val battery = getSystemService(BatteryManager::class.java)!!
+        val receiver = Transfer.Reader()
+        var saved = false
+        var lastKey: List<Any?> = emptyList()
+        var generation = 0
+        var sentArt = false
         while (link.isConnected) {
             val guide = if (maps) SessionAccess.listener?.guidance() else null
             val session = active()
             val metadata = session?.metadata
-            val playing = session?.playbackState?.state == PlaybackState.STATE_PLAYING
+            val state = session?.playbackState
+            val playing = state?.state == PlaybackState.STATE_PLAYING
+            val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val age = state?.lastPositionUpdateTime?.takeIf { it > 0 }?.let { SystemClock.elapsedRealtime() - it } ?: 0L
+            val position = PlaybackTime.estimate(state?.position ?: -1L, duration, age,
+                if (playing) state?.playbackSpeed ?: 1f else 0f)
+            val canSeek = position >= 0 && ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
+            val key = listOf(session?.sessionToken, metadata?.description?.mediaId, metadata?.description?.title?.toString(),
+                metadata?.description?.subtitle?.toString(), duration)
+            if (lastKey != key) { lastKey = key; generation++; sentArt = false }
+            val art = if (sentArt) ByteArray(0) else thumbnail(metadata)
+            sentArt = sentArt || art.isNotEmpty()
             val speed = CivicWire.speed(fix)
             output.writeInt(CivicWire.HELLO)
             output.writeInt(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
@@ -133,8 +170,20 @@ class LinkService : Service(), LocationListener {
             output.writeUTF(metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().take(100))
             output.writeUTF(guide?.first.orEmpty())
             output.writeUTF(guide?.second.orEmpty())
+            output.writeInt(generation)
+            output.writeLong(duration)
+            output.writeLong(position)
+            output.writeBoolean(canSeek)
+            output.writeInt(art.size)
+            output.write(art)
+            output.writeBoolean(saved)
             output.flush()
             val command = input.readUnsignedByte()
+            val target = input.readInt()
+            val seek = input.readLong()
+            val report = receiver.read(input)
+            saved = false
+            if (report != null) { saveReport(report); saved = true }
             handler.removeCallbacks(timeout)
             handler.postDelayed(timeout, 8000)
             status = "Connected • " + (if (speed == null) "No GPS speed" else "GPS ready") +
@@ -147,13 +196,14 @@ class LinkService : Service(), LocationListener {
                 }
             val controls = session?.transportControls
             when (command) {
+                CivicWire.SEEK -> if (target == generation && canSeek && seek in 0L..duration) controls?.seekTo(seek)
                 CivicWire.TOGGLE -> if (playing) controls?.pause() else controls?.play()
                 CivicWire.NEXT -> controls?.skipToNext()
                 CivicWire.PREVIOUS -> controls?.skipToPrevious()
                 CivicWire.NONE -> Unit
                 else -> error("Unsupported command")
             }
-            Thread.sleep(750)
+            Thread.sleep(400)
         }
     }
 

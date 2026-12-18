@@ -9,13 +9,20 @@ import android.graphics.Color
 import android.os.*
 import android.provider.Settings
 import android.widget.*
+import android.util.AtomicFile
+import java.io.File
 
 class PhoneActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("link", MODE_PRIVATE) }
     private lateinit var status: TextView
+    private val report by lazy { File(filesDir, "CivicDiscovery.txt") }
+    private lateinit var reportStatus: TextView
     private val refresh = object : Runnable {
         override fun run() {
             status.text = LinkService.status
+            reportStatus.text = if (report.exists()) "Received " +
+                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(report.lastModified()))
+                else "No report received"
             status.postDelayed(this, 1000)
         }
     }
@@ -47,6 +54,23 @@ class PhoneActivity : Activity() {
         line("While parked, pair with Honda. On the launcher open Phone & audio → Companion and select this phone. Then select Honda below.")
         button("Connect to paired Honda") { connect() }
         button("Stop sharing") { stopService(Intent(this, LinkService::class.java)) }
+        reportStatus = line("Discovery report")
+        button("Share latest report") {
+            val data = runCatching { AtomicFile(report).readFully() }.getOrNull()
+            if (data == null) Toast.makeText(this, "Send a report from Vehicle Discovery first", Toast.LENGTH_LONG).show()
+            else startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Civic Discovery")
+                putExtra(Intent.EXTRA_TEXT, String(data, Charsets.UTF_8))
+            }, "Share report"))
+        }
+        button("Save latest report as TXT") {
+            if (report.exists()) startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                type = "text/plain"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                putExtra(Intent.EXTRA_TITLE, "CivicDiscovery.txt")
+            }, 7) else Toast.makeText(this, "No report received", Toast.LENGTH_SHORT).show()
+        }
         line("Shares battery level while connected. Optional settings apply on the next connection. Only enable sharing with your own car. The app never sends GPS coordinates.")
         fun option(key: String, label: String, enable: () -> Unit) {
             body.addView(Switch(this).apply {
@@ -74,6 +98,17 @@ class PhoneActivity : Activity() {
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
         setContentView(ScrollView(this).apply { addView(body) })
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (code != 7 || result != RESULT_OK) return
+        val uri = data?.data ?: return
+        val msg = runCatching {
+            requireNotNull(contentResolver.openOutputStream(uri)).use { it.write(AtomicFile(report).readFully()) }
+            "Report saved"
+        }.getOrDefault("Unable to save report")
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
     override fun onResume() { super.onResume(); refresh.run() }

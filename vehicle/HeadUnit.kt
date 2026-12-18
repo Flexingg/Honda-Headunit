@@ -9,6 +9,7 @@ import java.util.Locale
 
 /** Read only public Android signals. No phone, GPS, vehicle commands or diagnostics. */
 class HeadUnit(private val c: Context) : SensorEventListener {
+    var trace: Trace? = null
     private val manager = c.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val sensors = runCatching { manager?.getSensorList(Sensor.TYPE_ALL) }.getOrNull().orEmpty()
     private val names = sensors.mapIndexed { i, s -> s to "S${i+1}" }.toMap()
@@ -19,7 +20,7 @@ class HeadUnit(private val c: Context) : SensorEventListener {
 
     fun start() {
         sensors.forEach { s ->
-            if (runCatching { manager?.registerListener(this, s, SensorManager.SENSOR_DELAY_NORMAL) }.getOrNull() == true)
+            if (runCatching { manager?.registerListener(this, s, if (s.type == 65537 || s.type == 65536) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_NORMAL) }.getOrNull() == true)
                 registered.add(s)
         }
         // Request names only, then read numeric values solely for vehicle body settings.
@@ -28,7 +29,7 @@ class HeadUnit(private val c: Context) : SensorEventListener {
             c.contentResolver.query(Settings.System.CONTENT_URI, arrayOf("name"), null, null, null)?.use { cursor ->
                 while (cursor.moveToNext() && keys.size < 32) {
                     val name = cursor.getString(0) ?: continue
-                    if (name.length <= 64 && body.matches(name.lowercase(Locale.US))) keys.add(name)
+                    if (name != "window_animation_scale" && name.length <= 64 && body.matches(name.lowercase(Locale.US))) keys.add(name)
                 }
             }
         }
@@ -43,7 +44,10 @@ class HeadUnit(private val c: Context) : SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor !in registered) return
-        readings[event.sensor] = SystemClock.elapsedRealtime() to event.values.copyOf(minOf(event.values.size, 16))
+        val now = SystemClock.elapsedRealtime()
+        val sample = event.values.copyOf(minOf(event.values.size, 16))
+        readings[event.sensor] = now to sample
+        trace?.event(now, event.sensor.type, sample)
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 

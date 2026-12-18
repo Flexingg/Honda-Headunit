@@ -6,7 +6,10 @@ import android.content.Context
 import android.os.*
 import android.view.KeyEvent
 import android.widget.Toast
-import com.civic.shared.CivicWire
+import com.civic.shared.*
+import com.civic.discovery.ReportLink
+import android.graphics.BitmapFactory
+import java.util.concurrent.atomic.AtomicReference
 import java.io.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -27,6 +30,22 @@ object CompanionLink {
         private set
     var onGuidance: (() -> Unit)? = null
     private val command = AtomicInteger()
+    private val seek = AtomicReference<Pair<Int, Long>?>(null)
+    private val transfer = AtomicReference<Transfer?>(null)
+    private var lastFrame = 0L
+
+    fun seekTo(generation: Int, ms: Long) {
+        if (track?.generation == generation && track?.seekable == true) seek.set(generation to ms)
+    }
+
+    private fun queue(text: String): String {
+        if (status != "Phone connected") return "Connect Civic Companion first"
+        val bytes = text.toByteArray()
+        if (bytes.size > Transfer.MAX) return "Report too large • use Save TXT"
+        if (!transfer.compareAndSet(null, Transfer(bytes))) return "Already sending"
+        ReportLink.status = "Sending to phone…"
+        return ReportLink.status
+    }
     private fun prefs(c: Context) = c.getSharedPreferences("companion", 0)
 
     fun choose(a: Activity) {
@@ -49,6 +68,8 @@ object CompanionLink {
     }
 
     fun start(c: Context) {
+        ReportLink.send = ::queue
+        ReportLink.gps = { speed?.takeIf { SystemClock.elapsedRealtime() - lastFrame < 1800L } }
         if (worker != null) return
         val address = prefs(c).getString("peer", null) ?: return
         status = "Waiting for selected phone"
@@ -59,6 +80,7 @@ object CompanionLink {
 
     fun send(code: Int): Boolean {
         if (track == null) return false
+        seek.set(null)
         command.set(when (code) {
             KeyEvent.KEYCODE_MEDIA_NEXT -> CivicWire.NEXT
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CivicWire.PREVIOUS
@@ -72,6 +94,8 @@ object CompanionLink {
         speed = null
         battery = null
         command.set(0)
+        seek.set(null)
+        if (transfer.getAndSet(null) != null) ReportLink.status = "Transfer interrupted • resend"
         track = null
         guidance = null
         onGuidance?.invoke()
@@ -115,6 +139,8 @@ object CompanionLink {
         private fun read(client: BluetoothSocket) {
             val input = DataInputStream(client.inputStream)
             val output = DataOutputStream(client.outputStream)
+            var album: android.graphics.Bitmap? = null
+            var previous = -1
             val timeout = Runnable { runCatching { client.close() } }
             ui.postDelayed(timeout, 5000)
             try {
@@ -131,7 +157,32 @@ object CompanionLink {
                     val turn = input.readUTF().take(150)
                     val subtitle = input.readUTF().take(180)
                     val guide = if (turn.isBlank()) null else turn to subtitle
-                    output.writeByte(command.getAndSet(0))
+                    val generation = input.readInt()
+                    val duration = input.readLong().coerceIn(0L, 604800000L)
+                    val position = input.readLong().coerceIn(-1L, duration)
+                    val allowSeek = input.readBoolean()
+                    val size = input.readInt()
+                    if (size !in 0..16384) throw IOException("Invalid art size")
+                    if (previous != generation) { previous = generation; album = null }
+                    if (size > 0) {
+                        val jpeg = ByteArray(size)
+                        input.readFully(jpeg)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(jpeg, 0, size, bounds)
+                        if (bounds.outWidth in 1..128 && bounds.outHeight in 1..128)
+                            album = BitmapFactory.decodeByteArray(jpeg, 0, size)
+                    }
+                    val cover = album
+                    val confirmed = input.readBoolean()
+                    val requested = seek.getAndSet(null)
+                    output.writeByte(if (requested != null) CivicWire.SEEK else command.getAndSet(0))
+                    output.writeInt(requested?.first ?: 0)
+                    output.writeLong(requested?.second ?: 0L)
+                    val packet = transfer.get()
+                    if (confirmed && packet?.complete == true && transfer.compareAndSet(packet, null)) {
+                        update { ReportLink.status = "Saved on phone" }
+                    }
+                    if (packet == null || packet.complete) output.writeInt(0) else packet.write(output)
                     output.flush()
                     ui.removeCallbacks(timeout)
                     ui.postDelayed(timeout, 5000)
@@ -143,7 +194,8 @@ object CompanionLink {
                             onGuidance?.invoke()
                         }
                         speed = kmh
-                        val next = if (session) MediaBridge.Track(title.ifBlank { "Phone music" }, artist, playing) else null
+                        lastFrame = SystemClock.elapsedRealtime()
+                        val next = if (session) MediaBridge.Track(title.ifBlank { "Phone music" }, artist, playing, duration, position, allowSeek, generation, cover) else null
                         if (next != track) {
                             track = next
                             MediaBridge.listener?.invoke(next ?: MediaBridge.last)
