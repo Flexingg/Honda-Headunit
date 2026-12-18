@@ -30,7 +30,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-    kotlinOptions { jvmTarget = "1.9" }
+    kotlinOptions { jvmTarget = "1.8" }
     // Optional persistent key for private builds. Keep signing material outside the repo.
     System.getenv("CIVIC_KEYSTORE")?.let { path ->
         val personal = signingConfigs.create("personal") {
