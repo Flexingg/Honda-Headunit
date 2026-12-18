@@ -90,7 +90,11 @@ class HomeActivity : Activity() {
         gauges.speed=speed.text.toString()
         gauges.unit=speedUnit.text.toString().trim()
         gauges.source=obdState.text.toString()
-        gauges.left=CompanionLink.battery?.toString() ?: "--"
+        val miles=options.getBoolean("miles",false)
+        gauges.leftLabel=if (miles) "TRIP MI" else "PHONE %"
+        gauges.left=if(miles) CompanionLink.drive.trip.substringBefore(" mi").takeIf {
+            it.toFloatOrNull()!=null
+        } ?: "--" else CompanionLink.battery?.toString() ?: "--"
         val useRevs=options.getBoolean("revs",false)
         gauges.rightLabel=if(useRevs) "RPM" else "ROUTE %"
         gauges.right=if(useRevs) rpm.text.toString().substringBefore(" ").toIntOrNull()?.toString() ?: "--"
@@ -98,7 +102,7 @@ class HomeActivity : Activity() {
         gauges.invalidate()
     }
     private fun appearance(t:MediaBridge.Track?=CompanionLink.track) {
-        val tone=if(options.getBoolean("album",false)) t?.art?.let { com.civic.shared.albumAccent(it,mode.accent) } ?: mode.accent else mode.accent
+        val tone=if(options.getBoolean("album",false) && t?.art!=null) music.tone else mode.accent
         if(tone==accent)return
         accent=tone
         gauges.accent=tone
@@ -117,8 +121,8 @@ class HomeActivity : Activity() {
         maps.background=mode.surface(panelColor,px(1).coerceAtLeast(1))
     }
     private fun optionsDialog() {
-        val names=arrayOf("Startup lights and dial sweep","Dynamic skyline","Match dashboard to album","Show RPM on right dial")
-        val keys=arrayOf("welcome","sky","album","revs")
+        val names=arrayOf("Startup lights and dial sweep","Dynamic skyline","Match dashboard to album","Show RPM on right dial","Show trip miles on left dial")
+        val keys=arrayOf("welcome","sky","album","revs","miles")
         AlertDialog.Builder(this).setTitle("Appearance").setMultiChoiceItems(names,
             BooleanArray(keys.size){options.getBoolean(keys[it],it==0)}) { _,i,checked ->
                 options.edit().putBoolean(keys[i],checked).apply()

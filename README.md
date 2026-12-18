@@ -1,9 +1,43 @@
 # Civic Launcher
 
-## Launcher 1.8 and Companion 1.4
+## Launcher 1.9 and Companion 1.5
+
+Update both apps together. Install this first version manually while parked and leave the factory Home accessible. The new telemetry format requires matching versions. Earlier version notes below describe their original behavior.
+
+### Wireless launcher updates
+
+1. Connect Companion once. On the parked Honda tap **Mode → Wireless update**. If guidance covers the toolbar, end the route first.
+2. On the phone choose **Wireless launcher update**. Import an APK or an Actions launcher ZIP (prefers app-debug.apk), or check the latest public GitHub release for app-release.apk or civic-launcher.apk. The release check requires an accessible published asset. An Actions build is a separate download.
+3. Check the selected Honda and send. The independent paired Bluetooth channel checks file length and SHA-256. Honda checks the package name, signing certificate and version. Try the exact same APK to verify transfer without installing. A valid newer version is staged in Downloads. Confirm the Android installer or choose the verified file in Honda Hack. Keep both devices powered and stay parked.
+4. **Never uninstall to resolve a signing mismatch without a recovery plan.** Hosted CI debug keys can change. An old receiver cannot accept updates until this version is installed. Companion itself is updated manually. New protocol versions still need both apps updated.
+
+For a consistent signing identity use a trusted checkout on a computer with Bash, JDK 17 and Android SDK 34. Run `bash tools/personal-build.sh --create` once, then `bash tools/personal-build.sh` for later versions. This creates a private certificate in ~/.civic-signing/personal.p12. Keep a private backup and remember your password. Never upload the key. Existing personal key owners can set CIVIC_KEYSTORE and CIVIC_ALIAS. Personal release builds are a separate signing lineage from Actions debug builds. A new key cannot update a differently signed existing install. For each later release, increase the application version code. The APKs are under app/build/outputs/apk/release and phone/build/outputs/apk/release.
+
+### Appearance and navigation
+
+- Tap the vehicle, then **Dials** to swap the detailed car view for circular instruments. The center uses the existing speed source. Use the factory instruments for driving. The startup animation runs once per process. **Mode → Appearance** controls startup lights, a skyline based on local time, season and selected destination weather, album accent colors, and dial options. Unknown sensor values remain blank or dashed.
+- Route progress estimates completion since the first usable remaining distance. It requires a distinct distance field and ETA or duration in the phone notification. Rerouting can change the baseline. When the information disappears, the estimate is hidden.
+- **Assistant** requires opting in on the phone. It opens the phone voice assistant when Companion is in front or posts a short-lived notification to tap while parked. The selected phone assistant must support Android voice or assist intents.
+
+### Music
+
+- Keep queue-only access if desired. To use playlists and Save, disconnect any existing Spotify link and relink with **Library**. The public Spotify app Client ID and loopback redirect are described below. Review the additional playlist, playback and library permissions. Music sharing must be enabled. Expand music to browse playlists, start one on the active Spotify device, or save the current track. Queue and playback controls still work independently when supported. API access depends on the Spotify account and app.
+- The visualizer is optional. Enable it before connecting and grant Android audio permission. Android Visualizer analyzes the playback mix while music plays, which may include other apps. Only 16 band levels are transmitted. No microphone recorder or audio file is used. Some phones restrict output mix access. If unavailable the player still works without bars.
+
+### Private drive journal
+
+- In Companion, enable GPS speed and Record trips. Separately enable route replay, acceleration, listening history or destination learning as desired. End sharing to finish a session. A summary appears on the phone. **Drive journal** shows up to 20 saved sessions. A listening-only session needs music sharing and listening history. Tracks are capped at 200 entries per session.
+- Route replay stores up to 6,000 GPS samples locally, about one every three seconds. A north-up route plot and speed graph share a playback cursor. Green marks the start, orange the end and white the selected instant. No map tiles or GPS uploads are required. Clear saved drives to erase the journal. Disabling recording stops future collection.
+- A phone motion estimate requires at least 30 moving intervals with acceleration samples. Average interval motion above 0.07 g progressively reduces the score up to 0.31 g. Mounting, vibration and the road affect it. It is not a safety rating.
+- Suggested destinations use only addresses opened from Companion, including confirmed Honda requests. At least two uses of the same address are needed. The phone weighs the latest 80 visits by day and hour. **Forget learned places** clears them separately.
+- **Maintenance and odometer** uses manually entered miles and service dates. Due items appear in Companion. Record completed work with **Done today**. The app does not read the factory odometer.
+
+## Earlier releases
+
+### Launcher 1.8 and Companion 1.4
 
 Install both APKs together. The additional trip and destination fields change the Bluetooth protocol. The Honda still runs Android 4.2.2. Keep the factory launcher accessible during testing.
- 
+
 ### Optional delayed preview
 
 Android 14+ phones with single-app sharing can send a small preview over the existing paired Bluetooth connection. Open the map first. While connected and parked, choose Drive → Share map preview in Companion. Choose **A single app** and select only the navigation app. Cancel if only entire screen is available. Android controls the selection and the app cannot verify which window you chose. Anything selected may be visible on the Honda. Expand guidance to request pictures. Preview frames are compressed in memory and updated at most once every 1.5 seconds. They can freeze or lag. Follow live guidance on the phone. Stop with the Android sharing control or Companion → Stop map preview. A dropped connection ends capture.
@@ -28,7 +62,7 @@ Enable music sharing, play Spotify on the paired phone, expand music and tap **U
 
 If Android supplies no upcoming items, you can optionally connect Spotify. Register a personal Web API app at https://developer.spotify.com/dashboard with the exact redirect `http://127.0.0.1:43827/callback`. In Companion choose **Link Spotify**, paste the public Client ID, and approve read-only playback access in the browser. Return to Companion and check for **Spotify linked**. Never enter a client secret. Sign in to the account playing on the phone.
 
-The phone uses OAuth PKCE, a temporary loopback callback and app-private token storage. The phone Internet permission supports Spotify sign-in and queue retrieval. Only the phone contacts Spotify. It requests the queue while the panel is open with music sharing enabled and a Spotify session, refreshing on track changes or after 30 seconds. Disconnect Spotify removes the phone tokens. Revoke access in your Spotify account to invalidate the grant. The launcher receives queue text only. Existing playback controls, artwork, and navigation behavior are unchanged.
+The phone uses OAuth PKCE, a temporary loopback callback and app-private token storage. The phone uses Internet access for enabled Spotify features, optional weather queries and requested release checks. Only the phone contacts Spotify. It requests the queue while the panel is open with music sharing enabled and a Spotify session, refreshing on track changes or after 30 seconds. Disconnect Spotify removes the phone tokens. Revoke access in your Spotify account to invalidate the grant. The launcher receives queue text only. Existing playback controls, artwork, and navigation behavior are unchanged.
 
 ## Launcher 1.5 • expandable dashboard
 
@@ -65,10 +99,10 @@ This screen reads Android sensor samples, display configuration and any accessib
 The head unit and phone are separate installs. Build both with `./gradlew assembleDebug`. Install `app-debug.apk` on the parked Honda and `phone-debug.apk` on an Android 8+ phone. Keep the factory launcher accessible. CI debug signing keys may differ across builds.
 
 1. **Car stats** opens a live, read-only head-unit report. Check the GPS provider and Android sensor list before adding the phone. No GPS fix, a missing sensor or denied access is shown as unavailable. Ambient light, air pressure and ambient temperature are Android sensors, not engine readings. No private Honda bus access is assumed.
-2. Pair the devices through Honda HandsFreeLink. In **Phone & audio → Companion**, explicitly select the paired phone. The selected device can reconnect until you turn off the link there. Some factory systems do not expose HandsFreeLink pairings or a usable Bluetooth serial service to Android apps.
+2. Pair the devices through Honda HandsFreeLink. In **Phone → Companion**, explicitly select the paired phone. The selected device can reconnect until you turn off the link there. Some factory systems do not expose HandsFreeLink pairings or a usable Bluetooth serial service to Android apps.
 3. On the phone open **Civic Companion**. For the first test leave all optional switches off. Tap **Connect to paired Honda**, grant Nearby devices access, then choose Honda. Both screens should show a connection and Car stats should show phone battery.
 4. Stop sharing before changing options. For GPS fallback enable precise location, then reconnect. For music grant notification access only if comfortable with this broad Android permission. The app queries active media sessions for title, artist, play state and playback controls. Optionally enable Google Maps directions before connecting. Navigation text can include addresses. Only ongoing Google Maps guidance fields are forwarded, without notification history. Start navigation on the phone. The Maps card shows guidance instead of shortcuts and the HUD adds a guidance line. Ending guidance restores the shortcuts. Spotify has priority among active sessions. Select Honda Bluetooth Audio or Android Auto separately for sound.
-5. Check **Drive HUD**, then stop sharing. Phone readings should disappear within a few seconds. The phone service runs during a user-started session and stops on disconnect. No coordinates or paired-device identifiers are transmitted in telemetry. No cloud or internet access is required.
+5. Check **Drive HUD**, then stop sharing. Phone readings should disappear within a few seconds. The phone service runs during a user-started session and pauses location and motion collection during reconnect attempts. No coordinates or paired-device identifiers are transmitted in telemetry. No cloud or internet access is required.
 
 **Settings → Dashboard data** defaults to **Head unit + phone**. GPS speed prioritizes recent head-unit samples, then recent phone samples. Use the factory instruments for driving. Course and altitude are from the head unit only. The prior OBD and simulator preferences remain available under **OBD / simulator**.
 
@@ -79,7 +113,7 @@ Blue Civic instrument-cluster home screen for the **2016 Honda Civic Display Aud
 Use **Mode** on Home or **Settings → Display mode** to select Honda Civic, Porsche 918 Spyder or Race. The choice persists across launches. Race uses a black Home and HUD with electric blue details, a widebody Civic and angled RPM segments. Switching back restores the background you selected. All three styles use the same Civic OBD data, units and alert thresholds.
 
 ## Phone and vehicle connections
-- Park before setup. Use **Phone & audio** for Android Auto, Bluetooth Audio, pairing help and the dialer. Projection and Bluetooth music stay with Honda. Connect Android Auto by USB, or connect HandsFreeLink and select Bluetooth Audio on Honda Audio. Try the media buttons with a track playing. Honda firmware may keep controls or metadata private.
+- Park before setup. Use **Phone** for Android Auto, Bluetooth Audio, pairing help and the dialer. Projection and Bluetooth music stay with Honda. Connect Android Auto by USB, or connect HandsFreeLink and select Bluetooth Audio on Honda Audio. Try the media buttons with a track playing. Honda firmware may keep controls or metadata private.
 - **Choose factory shortcuts** lets you map each source to a launchable activity. Automatic selection requires an unambiguous matching system app. If the unit hides these functions, use the Honda menus.
 - **Settings → Adapter access** pauses the direct reader for Torque. For a direct test, disconnect Torque, select the paired Bluetooth Classic SPP ELM327 under **OBD adapter**, choose Civic launcher for access and disable **OBD simulator**. BLE and Wi-Fi adapters are outside this transport.
 - **OBD report** shows the latest sensor replies in metric units. Dashes indicate no valid reply. Adapter voltage alone cannot establish a vehicle connection. Boost uses manifold minus barometric pressure and economy is estimated. The report makes no vehicle changes. Do not clear trouble codes for this test.

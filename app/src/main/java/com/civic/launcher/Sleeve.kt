@@ -33,6 +33,7 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
         if(!values.contentEquals(bands)) { bands=values; invalidate() }
     }
     private var accent = fallback
+    val tone get()=accent
     private var bitmap: Bitmap? = null
     private var art: BitmapShader? = null
     private var wash: Shader? = null

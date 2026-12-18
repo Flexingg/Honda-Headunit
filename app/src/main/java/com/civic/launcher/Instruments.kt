@@ -51,7 +51,7 @@ class Instruments(c:Context):View(c) {
             }
             canvas.restore()
             p.style=Paint.Style.FILL
-            p.textSize=if(main) 81f else 40f
+            p.textSize=if(main) 81f else if(value.length>5) 28f else 40f
             p.color=Color.WHITE
             canvas.drawText(value,0f,r*.14f,p)
             p.color=accent
