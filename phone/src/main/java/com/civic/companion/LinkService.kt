@@ -47,7 +47,14 @@ class SessionAccess : NotificationListenerService() {
 }
 
 class LinkService : Service(), LocationListener {
-    companion object { @Volatile var status = "Disconnected" }
+    data class Snapshot(val title: String?, val artist: String?, val playing: Boolean,
+        val position: Long, val duration: Long, val cover: ByteArray?, val guide: Pair<String,String>?,
+        val speed: Float?, val gpsEnabled: Boolean, val mediaEnabled: Boolean, val mapsEnabled: Boolean)
+    companion object {
+        @Volatile var status = "Disconnected"
+        @Volatile var preview: Snapshot? = null
+            private set
+    }
     private val handler = Handler(Looper.getMainLooper())
     private var socket: BluetoothSocket? = null
     private var gps: LocationManager? = null
@@ -143,7 +150,7 @@ class LinkService : Service(), LocationListener {
         var saved = false
         var lastKey: List<Any?> = emptyList()
         var generation = 0
-        var sentArt = false
+        var lastCover: ByteArray? = null
         while (link.isConnected) {
             val guide = if (maps) SessionAccess.listener?.guidance() else null
             val session = active()
@@ -157,9 +164,9 @@ class LinkService : Service(), LocationListener {
             val canSeek = position >= 0 && ((state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L
             val key = listOf(session?.sessionToken, metadata?.description?.mediaId, metadata?.description?.title?.toString(),
                 metadata?.description?.subtitle?.toString(), duration)
-            if (lastKey != key) { lastKey = key; generation++; sentArt = false }
-            val art = if (sentArt) ByteArray(0) else thumbnail(metadata)
-            sentArt = sentArt || art.isNotEmpty()
+            if (lastKey != key) { lastKey = key; generation++; lastCover = null }
+            val art = if (lastCover != null) ByteArray(0) else thumbnail(metadata)
+            if (art.isNotEmpty()) lastCover = art
             val speed = CivicWire.speed(fix)
             output.writeInt(CivicWire.HELLO)
             output.writeInt(battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
@@ -194,6 +201,11 @@ class LinkService : Service(), LocationListener {
                     guide == null -> " • Waiting for Maps guidance"
                     else -> " • Maps active"
                 }
+            // Reuse only the data already shared with the selected Honda.
+            val snap = Snapshot(session?.let { metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().take(100) },
+                metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.take(100),playing,
+                position,duration,lastCover,guide,speed,gps != null,music,maps)
+            handler.post { if (socket === link) preview = snap }
             val controls = session?.transportControls
             when (command) {
                 CivicWire.SEEK -> if (target == generation && canSeek && seek in 0L..duration) controls?.seekTo(seek)
@@ -212,6 +224,7 @@ class LinkService : Service(), LocationListener {
         if (socket != null) status = "Disconnected • check Honda companion selection"
         runCatching { socket?.close() }
         socket = null
+        preview = null
         runCatching { gps?.removeUpdates(this) }
         super.onDestroy()
     }

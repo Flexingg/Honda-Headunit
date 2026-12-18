@@ -1,5 +1,9 @@
 # Civic Launcher
 
+## Companion 1.2
+
+The phone dashboard previews shared music, artwork, progress and Maps guidance while connected. Check each sharing switch for its current status. The report actions appear after a report arrives. No new permissions or protocol changes.
+
 ## Launcher 1.6 • music and turntable
 
 Update the launcher only if you already use Companion 1.1. The player pulls an accent from the cover and uses a record graphic if the session has no artwork. The large view places the cover beside the controls. Timeline and seek availability still follow the phone session.
