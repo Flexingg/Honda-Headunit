@@ -98,6 +98,10 @@ class PhoneActivity : Activity() {
             }
         }
         request.action("Dismiss") { dismiss() }
+        val recap=body.card()
+        recap.line("LAST DRIVE",12,ice,bold=true)
+        val brief=recap.line("",16,Color.WHITE,6)
+        recap.action("View journal and replay") { Logbook.browse(this) }
         val audio = body.card()
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         audio.add(row)
@@ -121,6 +125,9 @@ class PhoneActivity : Activity() {
         val street = nav.line("",15,soft,3)
         val travel = body.card()
         travel.line("Drive",21,bold=true)
+        val suggested=travel.action("Suggested destination") {
+            Logbook.suggested(this)?.let { Routes.navigate(this,it) }
+        }
         val current = travel.line("",16,ice,8,true)
         val weather = travel.line("",15,soft,6)
         val routeApp = travel.action("Navigation app") { Routes.choose(this) }
@@ -138,14 +145,9 @@ class PhoneActivity : Activity() {
         val removePin = travel.action("Forget parking pin") {
             prefs.edit().remove("pin").remove("pinWhen").apply()
         }
-        travel.action("Trip history") {
-            val history = prefs.getString("history","").orEmpty()
-            AlertDialog.Builder(this).setTitle("Recent drives")
-                .setMessage(history.ifEmpty { "After a drive ends, summaries of 50 m or longer appear here." })
-                .setPositiveButton("Close",null).setNegativeButton("Clear history") { _,_ ->
-                    prefs.edit().remove("history").apply()
-                }.show()
-        }
+        travel.action("Drive journal") { Logbook.browse(this) }
+        val serviceDue=travel.line("",16,0xffffc27d.toInt(),12,true)
+        travel.action("Maintenance and odometer") { Maintenance.show(this) }
         val sharing = body.card()
         sharing.line("Sharing",21,bold=true)
         sharing.line("Battery level is shared when connected. Reconnect after enabling an option. Turning one off stops sharing.",14,soft,6)
@@ -177,6 +179,10 @@ class PhoneActivity : Activity() {
         option("retry","Reconnect after a drop") {}.text = "Retry the chosen Honda up to six times per interruption."
         option("record","Record trips") {}.text = "Requires GPS speed. Keeps 20 summaries locally and shares live distance and time with the Honda."
         option("motion","Acceleration and G-force") {}.text = "Requires trip recording and a mounted phone with linear acceleration. Measures phone motion."
+        option("trace","Private route replay") {}.text="Save local GPS points and speed with recorded drives. Clear saved drives in Drive journal."
+        option("songs","Listening history") {}.text="Keep track titles and artists with session summaries when sharing music."
+        option("predict","Learn destinations") {}.text="Learn from up to 80 places opened in Companion. Suggestions use day and time."
+        sharing.action("Forget learned places") { prefs.edit().remove("recentPlaces").apply() }
         option("park","Remember parking") {}.text = "Requires GPS speed. Save a possible parking pin on this phone when the link ends after a stop."
         sharing.line("Notification access is broad. The companion uses it for music and directions from the selected app, which can include addresses. Messages and GPS coordinates stay off the Honda.",14,soft,18)
         option("fft","Playback visualizer") {
@@ -221,6 +227,7 @@ class PhoneActivity : Activity() {
             ready -> "Sharing now"
             else -> waiting
         }
+        var nextRefresh=0L
         paintLive = {
             val live = LinkService.preview
             stream.visibility = if (Build.VERSION.SDK_INT >= 34 && live != null) View.VISIBLE else View.GONE
@@ -228,6 +235,16 @@ class PhoneActivity : Activity() {
             val chosen = Routes.label(this)
             provider.text = chosen.uppercase()
             routeApp.text = "Navigation  ·  "+chosen
+            brief.text=prefs.getString("lastDrive","")
+            recap.visibility=if(live==null && brief.text.isNotBlank()) View.VISIBLE else View.GONE
+            if(SystemClock.elapsedRealtime()>=nextRefresh) {
+                nextRefresh=SystemClock.elapsedRealtime()+2000L
+                serviceDue.text=Maintenance.alert(this)
+                serviceDue.visibility=if(serviceDue.text.isNotBlank()) View.VISIBLE else View.GONE
+                val prediction=Logbook.suggested(this)
+                suggested.visibility=if(prediction==null) View.GONE else View.VISIBLE
+                suggested.text="Suggested  ·  "+prediction.orEmpty()
+            }
             val receivedAddress = LinkService.pending
             request.visibility = if (receivedAddress == null) View.GONE else View.VISIBLE
             address.text = receivedAddress

@@ -322,7 +322,7 @@ class LinkService : Service(), LocationListener {
             val snap = Snapshot(session?.let { metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().take(100) },
                 metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.take(100),playing,
                 position,duration,lastCover,guide,speed,gps != null,music,maps)
-            handler.post { if (socket === link) { status = connection; preview = snap } }
+            handler.post { if (socket === link) { status = connection; preview = snap; journey.log.music(snap) } }
             val controls = session?.transportControls
             when (command) {
                 CivicWire.SEEK -> if (target == generation && canSeek && seek in 0L..duration) controls?.seekTo(seek)

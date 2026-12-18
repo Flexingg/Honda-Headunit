@@ -14,6 +14,7 @@ import kotlin.math.sqrt
 class Journey(private val context: Context): SensorEventListener {
     private val prefs = context.getSharedPreferences("link",0)
     private val sensors = context.getSystemService(SensorManager::class.java)
+    val log=Logbook(context)
     private val meter = TripMeter()
     private var recording = false
     private var parking = false
@@ -45,6 +46,7 @@ class Journey(private val context: Context): SensorEventListener {
             g = v
             motionTime = SystemClock.elapsedRealtime()
             meter.motion(v)
+            log.acceleration(v)
         }
     }
     private fun distance() = String.format(Locale.US,"%.1f mi",meter.metres/1609.344)
@@ -55,6 +57,7 @@ class Journey(private val context: Context): SensorEventListener {
         meter.sample(fix.elapsedRealtimeNanos/1000000,speed)
         lastFix = if (speed != null && fix.accuracy <= 25f) fix else null
         if (!recording) return
+        log.sample(fix,speed,meter.started)
         val current = g?.takeIf { now-motionTime < 2000 }?.let {
             String.format(Locale.US,"  ·  %.2f g  /  %.1f m/s²",it,it*SensorManager.GRAVITY_EARTH)
         }.orEmpty()
@@ -68,12 +71,15 @@ class Journey(private val context: Context): SensorEventListener {
         if (!active) return
         active = false
         val now = SystemClock.elapsedRealtime()
+        var saved=""
         if (parking && prefs.getBoolean("park",false) && meter.parked(now)) {
             CivicWire.recent(lastFix)?.let {
-                prefs.edit().putString("pin",it.latitude.toString()+","+it.longitude)
+                saved=it.latitude.toString()+","+it.longitude
+                prefs.edit().putString("pin",saved)
                     .putLong("pinWhen",System.currentTimeMillis()).apply()
             }
         }
+        log.stopped(saved)
         meter.gap()
         lastFix = null
         summary = ""
@@ -85,9 +91,8 @@ class Journey(private val context: Context): SensorEventListener {
         if (recording && prefs.getBoolean("record",false) && meter.metres >= 50) {
             val title = DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date())
             val peak = if (meter.peakG > 0) String.format(Locale.US,"  ·  peak %.2f g",meter.peakG) else ""
-            val line = title+"  ·  "+distance()+"  ·  "+((SystemClock.elapsedRealtime()-meter.started)/60000)+" min"+peak
-            val history = listOf(line)+prefs.getString("history","").orEmpty().lines().filter { it.isNotBlank() }
-            prefs.edit().putString("history",history.take(20).joinToString("\n")).apply()
-        }
+            val line = title+"  ·  "+distance()+"  ·  "+log.elapsed(meter.started)+" min"+peak
+            log.save(line)
+        } else log.save(null)
     }
 }

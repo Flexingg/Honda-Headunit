@@ -28,6 +28,7 @@ object Routes {
             else -> "geo:0,0?q="+Uri.encode(query)
         }
         runCatching { a.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(uri)).setPackage(pkg)) }
+            .onSuccess { if (!parked) Logbook.remember(a,query) }
             .onFailure { Toast.makeText(a,"Install "+label(a)+" or choose another app",Toast.LENGTH_LONG).show() }
     }
     fun destination(a: Activity, weather: Boolean) {
