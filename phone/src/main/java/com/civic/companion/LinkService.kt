@@ -110,6 +110,8 @@ class LinkService : Service(), LocationListener {
     }
     private fun clearRoute() {
         pending = null
+        MapPreview.requested = false
+        stopService(Intent(this,MapPreview::class.java))
         getSystemService(NotificationManager::class.java)?.cancel(27)
     }
     private val dismissRoute = Runnable { clearRoute() }
@@ -210,6 +212,8 @@ class LinkService : Service(), LocationListener {
         val receiver = Transfer.Reader()
         val upcoming = SessionQueue(applicationContext)
         var showQueue = false
+        var wantPreview = false
+        var sentPreview: ByteArray? = null
         var saved = false
         var lastKey: List<Any?> = emptyList()
         var generation = 0
@@ -252,12 +256,21 @@ class LinkService : Service(), LocationListener {
             output.writeBoolean(queue != null)
             queue?.write(output)
             DriveInfo(journey.summary,Routes.weather(this),if (guide == null) "" else Routes.apps[provider].orEmpty()).write(output)
+            val image = if (MapPreview.active && wantPreview) MapPreview.frame else null
+            PreviewFrame.write(output,when {
+                !MapPreview.active -> null
+                image == null || sentPreview === image -> ByteArray(0)
+                else -> image
+            })
+            sentPreview = image
             output.flush()
             val command = input.readUnsignedByte()
             val target = input.readInt()
             val seek = input.readLong()
             val report = receiver.read(input)
             showQueue = input.readBoolean()
+            wantPreview = input.readBoolean()
+            if (socket === link) MapPreview.requested = wantPreview
             val destination = input.readUTF()
             if (destination.length in 1..240) handler.post { if (socket === link) offer(destination) }
             saved = false

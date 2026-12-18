@@ -3,6 +3,13 @@
 ## Launcher 1.8 and Companion 1.4
 
 Install both APKs together. The additional trip and destination fields change the Bluetooth protocol. The Honda still runs Android 4.2.2. Keep the factory launcher accessible during testing.
+ 
+### Optional delayed preview
+
+Android 14+ phones with single-app sharing can send a small preview over the existing paired Bluetooth connection. Open the map first. While connected and parked, choose Drive → Share map preview in Companion. Choose **A single app** and select only the navigation app. Cancel if only entire screen is available. Android controls the selection and the app cannot verify which window you chose. Anything selected may be visible on the Honda. Expand guidance to request pictures. Preview frames are compressed in memory and updated at most once every 1.5 seconds. They can freeze or lag. Follow live guidance on the phone. Stop with the Android sharing control or Companion → Stop map preview. A dropped connection ends capture.
+### Setup and testing
+
+
 
 - Honda → Maps → Guidance controls the dashboard. Minimal replaces the toolbar with a tappable banner during guidance. Expanded uses the side card. Phone only hides the instructions. To prevent directions from being shared at all, turn off navigation sharing on the phone. Maps → Dashboard layout changes column sizes or moves media to the left.
 - Choose the navigation app in Companion → Drive. Google Maps, OsmAnd, OsmAnd+ and Organic Maps run on your phone. Install your preferred app and download offline regions there before going offline. Use Find a destination, or send Home, Work or a saved place from the Honda and confirm in Companion within two minutes. Search and routing depend on the selected app. Notification sharing reads only ongoing navigation notifications from that provider. Turn symbols use recognized English phrases. Route text, ETA and remaining distance depend on available notification fields. Use the phone for the moving map.

@@ -55,3 +55,19 @@ data class DriveInfo(val trip: String="", val weather: String="", val source: St
             input.readUTF().take(140), input.readUTF().take(32))
     }
 }
+
+/** Null ends a preview. Zero bytes keeps the current picture. */
+object PreviewFrame {
+    const val MAX = 32768
+    fun write(out: java.io.DataOutputStream, bytes: ByteArray?) {
+        require(bytes == null || bytes.size <= MAX)
+        out.writeInt(bytes?.size ?: -1)
+        if (bytes != null) out.write(bytes)
+    }
+    fun read(input: java.io.DataInputStream): ByteArray? {
+        val size = input.readInt()
+        if (size == -1) return null
+        if (size !in 0..MAX) throw java.io.IOException("Invalid preview length")
+        return ByteArray(size).also { input.readFully(it) }
+    }
+}

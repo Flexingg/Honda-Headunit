@@ -26,6 +26,11 @@ object CompanionLink {
         private set
     var track: MediaBridge.Track? = null
         private set
+    @Volatile var wantPreview = false
+    var previewLive = false
+        private set
+    var picture: android.graphics.Bitmap? = null
+        private set
     var drive = DriveInfo()
         private set
     private val destination = AtomicReference("")
@@ -107,6 +112,8 @@ object CompanionLink {
         if (transfer.getAndSet(null) != null) ReportLink.status = "Transfer interrupted • resend"
         track = null
         destination.set("")
+        previewLive = false
+        picture = null
         drive = DriveInfo()
         guidance = null
         onGuidance?.invoke()
@@ -187,6 +194,13 @@ object CompanionLink {
                     val confirmed = input.readBoolean()
                     val queue = if (input.readBoolean()) UpNext.read(input) else null
                     val info = DriveInfo.read(input)
+                    val preview = PreviewFrame.read(input)
+                    val newImage = if (wantPreview && preview != null && preview.isNotEmpty()) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(preview,0,preview.size,bounds)
+                        if (bounds.outWidth != 480 || bounds.outHeight != 480) throw IOException("Bad map size")
+                        BitmapFactory.decodeByteArray(preview,0,preview.size)
+                    } else null
                     val requested = seek.getAndSet(null)
                     output.writeByte(if (requested != null) CivicWire.SEEK else command.getAndSet(0))
                     output.writeInt(requested?.first ?: 0)
@@ -197,6 +211,7 @@ object CompanionLink {
                     }
                     if (packet == null || packet.complete) output.writeInt(0) else packet.write(output)
                     output.writeBoolean(onQueue != null)
+                    output.writeBoolean(wantPreview)
                     output.writeUTF(destination.getAndSet(""))
                     output.flush()
                     ui.removeCallbacks(timeout)
@@ -205,7 +220,11 @@ object CompanionLink {
                         if (queue != null) onQueue?.invoke(queue)
                         status = "Phone connected"
                         battery = level
-                        if (guide != guidance || drive != info) {
+                        val live = preview != null
+                        val changed = live != previewLive || newImage != null || (!wantPreview && picture != null)
+                        previewLive = live
+                        if (!live || !wantPreview) picture = null else if (newImage != null) picture = newImage
+                        if (guide != guidance || drive != info || changed) {
                             drive = info
                             guidance = guide
                             onGuidance?.invoke()

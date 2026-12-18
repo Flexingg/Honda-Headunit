@@ -50,6 +50,7 @@ class HomeActivity : Activity() {
     private lateinit var music: Sleeve
     private lateinit var carArt: StudioCar
     private lateinit var briefGuide: View
+    private lateinit var mapImage: ImageView
     private lateinit var fullGuide: android.widget.ScrollView
     private lateinit var guideHeading: TextView
     private lateinit var guideBody: TextView
@@ -159,6 +160,7 @@ class HomeActivity : Activity() {
 
     override fun onPause() {
         content.removeCallbacks(expirePause)
+        CompanionLink.wantPreview = false
         CompanionLink.onGuidance = null
         carArt.speed(null)
         queueDialog?.dismiss()
@@ -222,6 +224,7 @@ class HomeActivity : Activity() {
 
         val largeGuide = layout.focus == Panel.MAPS
         briefGuide.visible(!largeGuide)
+        updateImage(largeGuide)
         fullGuide.visible(largeGuide)
         navTitle.resize(if (layout.stacked) 19 else 26)
         navDetail.resize(if (layout.stacked) 15 else 19)
@@ -290,8 +293,18 @@ class HomeActivity : Activity() {
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
     }
 
+    private fun updateImage(expanded: Boolean) {
+        val preview = expanded && CompanionLink.previewLive && navMode != NavMode.PHONE
+        CompanionLink.wantPreview = preview
+        mapImage.visible(preview)
+        mapImage.setImageBitmap(if (preview) CompanionLink.picture else null)
+        guideHeading.resize(if (preview) 24 else 36)
+        guideBody.resize(if (preview) 17 else 24)
+    }
+
     private fun showGuide() {
-        val guide = CompanionLink.guidance
+        val guide = CompanionLink.guidance ?: if (CompanionLink.previewLive)
+            ("Map preview" to "Tap for the shared phone view") else null
         val primary = guide?.first.orEmpty()
         val detail = guide?.second.orEmpty()
         val icon = Maneuver.icon(primary+" "+detail)
@@ -305,12 +318,14 @@ class HomeActivity : Activity() {
         navDetail.visibility = if (guide?.second.isNullOrBlank()) View.GONE else View.VISIBLE
         val changed = guideHeading.text.toString() != guide?.first.orEmpty()
         guideHeading.text = guide?.first.orEmpty()
-        guideBody.text = listOf(detail,CompanionLink.drive.source,CompanionLink.drive.weather)
+        val status = if (CompanionLink.previewLive) "Delayed preview  ·  Follow phone guidance" else ""
+        guideBody.text = listOf(if (CompanionLink.guidance == null) "" else detail,status,CompanionLink.drive.source,CompanionLink.drive.weather)
             .filter { it.isNotBlank() }.joinToString("\n\n")
         guideBody.visible(guideBody.text.isNotBlank())
         if (changed) fullGuide.scrollTo(0, 0)
         dashboard.guidance(!guide?.first.isNullOrBlank(),navMode)
         renderLayout()
+        updateImage(rendered?.focus == Panel.MAPS)
     }
 
     private fun showTrack(t: MediaBridge.Track) {
@@ -536,7 +551,8 @@ class HomeActivity : Activity() {
                 setPadding(px(24), px(12), px(24), px(12))
             })
         }
-        maps = panel(col(briefGuide.weight(1f, false), fullGuide.weight(1f, false))) {
+        mapImage = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        maps = panel(row(briefGuide.weight(1f),mapImage.weight(1.4f), fullGuide.weight(1f))) {
             focus(Panel.MAPS)
         }
 

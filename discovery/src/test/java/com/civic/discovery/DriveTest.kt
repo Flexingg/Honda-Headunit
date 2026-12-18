@@ -65,4 +65,19 @@ class DriveTest {
         assertEquals(DriveInfo(),DriveInfo.read(input))
         assertEquals(-1,input.read())
     }
+    @Test fun previewStates() {
+        val bytes = ByteArrayOutputStream()
+        val out = DataOutputStream(bytes)
+        PreviewFrame.write(out,null)
+        PreviewFrame.write(out,byteArrayOf())
+        PreviewFrame.write(out,byteArrayOf(1,2,3))
+        val input = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
+        assertNull(PreviewFrame.read(input))
+        assertTrue(PreviewFrame.read(input)!!.isEmpty())
+        assertArrayEquals(byteArrayOf(1,2,3),PreviewFrame.read(input))
+        assertEquals(-1,input.read())
+    }
+    @Test(expected=IOException::class) fun rejectBadImage() {
+        PreviewFrame.read(DataInputStream(ByteArrayInputStream(byteArrayOf(1,0,0,0))))
+    }
 }

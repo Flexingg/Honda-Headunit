@@ -126,6 +126,10 @@ class PhoneActivity : Activity() {
         val routeApp = travel.action("Navigation app") { Routes.choose(this) }
         travel.action("Find a destination") { Routes.destination(this,false) }
         travel.action("Check destination weather") { Routes.destination(this,true) }
+        val stream = travel.action("Share map preview") {
+            if (MapPreview.active) stopService(Intent(this,MapPreview::class.java))
+            else if (Build.VERSION.SDK_INT >= 34) MapPreview.ask(this)
+        }
         val removeWeather = travel.action("Clear weather") { Routes.clear(this) }
         val pin = travel.line("",14,soft,10)
         val find = travel.action("Show parking pin") {
@@ -214,6 +218,8 @@ class PhoneActivity : Activity() {
         }
         paintLive = {
             val live = LinkService.preview
+            stream.visibility = if (Build.VERSION.SDK_INT >= 34 && live != null) View.VISIBLE else View.GONE
+            stream.text = if (MapPreview.active) "Stop map preview" else "Share map preview"
             val chosen = Routes.label(this)
             provider.text = chosen.uppercase()
             routeApp.text = "Navigation  ·  "+chosen
@@ -293,6 +299,11 @@ class PhoneActivity : Activity() {
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == MapPreview.REQUEST && result == RESULT_OK && data != null &&
+            Build.VERSION.SDK_INT >= 34 && LinkService.preview != null) {
+            startForegroundService(Intent(this,MapPreview::class.java).putExtra("consent",data))
+            return
+        }
         if (code != 7 || result != RESULT_OK) return
         val uri = data?.data ?: return
         val msg = runCatching {

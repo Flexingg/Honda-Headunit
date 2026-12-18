@@ -6,7 +6,7 @@ import java.util.UUID
 
 object CivicWire {
     val id: UUID = UUID.fromString("0c223d05-116a-461a-bec8-f305c2d74794")
-    const val HELLO = 0x43495635
+    const val HELLO = 0x43495636
     const val NONE = 0
     const val TOGGLE = 1
     const val NEXT = 2
