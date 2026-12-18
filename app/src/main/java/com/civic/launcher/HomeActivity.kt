@@ -1,5 +1,8 @@
 package com.civic.launcher
 
+import com.civic.shared.Dashboard
+import com.civic.shared.DashboardState
+import com.civic.shared.Panel
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -23,7 +26,26 @@ import java.util.Locale
 class HomeActivity : Activity() {
     private lateinit var navTitle: TextView
     private lateinit var navDetail: TextView
-    private lateinit var shortcutsRow: View
+    private val dashboard = DashboardState()
+    private var rendered: Dashboard? = null
+    private val expirePause = Runnable { renderLayout() }
+    private lateinit var top: View
+    private lateinit var focusBar: View
+    private lateinit var focusClock: TextView
+    private lateinit var focusTitle: TextView
+    private lateinit var cluster: View
+    private lateinit var side: View
+    private lateinit var sideGap: View
+    private lateinit var middleGap: View
+    private lateinit var maps: View
+    private lateinit var music: View
+    private lateinit var transportRow: View
+    private lateinit var briefGuide: View
+    private lateinit var fullGuide: android.widget.ScrollView
+    private lateinit var guideHeading: TextView
+    private lateinit var guideBody: TextView
+    private lateinit var shortcuts: View
+    private lateinit var bottomGap: View
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var cover: ImageView
@@ -129,17 +151,105 @@ class HomeActivity : Activity() {
     }
 
     override fun onPause() {
+        content.removeCallbacks(expirePause)
         CompanionLink.onGuidance = null
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
     }
 
-    override fun onBackPressed() { /* launcher: swallow */ }
+    override fun onBackPressed() {
+        if (rendered?.full == true) focus(null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        focus(null)
+    }
+
+    private fun focus(panel: Panel?) {
+        dashboard.open(panel)
+        renderLayout()
+    }
+
+    private fun View.visible(show: Boolean) {
+        visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    private fun TextView.resize(size: Int) {
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * scale)
+    }
+
+    private fun renderLayout() {
+        val layout = dashboard.layout(android.os.SystemClock.elapsedRealtime())
+        if (layout == rendered) return
+        rendered = layout
+        val full = layout.full
+        top.visible(!full)
+        focusBar.visible(full)
+        focusTitle.text = when (layout.focus) {
+            Panel.CAR -> "Vehicle"
+            Panel.MAPS -> "Google Maps   /   Guidance"
+            Panel.MUSIC -> "Now playing"
+            null -> ""
+        }
+        shortcuts.visible(!full)
+        bottomGap.visible(!full)
+        dock.visible(!full && dock.childCount > 0)
+
+        cluster.visible(layout.car)
+        side.visible(layout.side)
+        sideGap.visible(layout.side && layout.car)
+        middleGap.visible(layout.stacked)
+        maps.visible(layout.maps)
+        music.visible(layout.music)
+
+        val wideCar = !layout.side
+        speed.resize(if (wideCar) 108 else 69)
+        speedUnit.resize(if (wideCar) 23 else 16)
+        carLine.resize(if (wideCar) 21 else 16)
+        rpm.resize(if (wideCar) 20 else 16)
+
+        val largeGuide = layout.focus == Panel.MAPS
+        briefGuide.visible(!largeGuide)
+        fullGuide.visible(largeGuide)
+        navTitle.resize(if (layout.stacked) 19 else 26)
+        navDetail.resize(if (layout.stacked) 15 else 19)
+        navTitle.maxLines = if (layout.stacked) 2 else 4
+        navDetail.maxLines = if (layout.stacked) 2 else 4
+
+        val largePlayer = layout.focus == Panel.MUSIC
+        val single = layout.music && !layout.stacked
+        title.resize(if (largePlayer) 34 else if (single) 22 else 20)
+        artist.resize(if (largePlayer) 23 else if (single) 17 else 15)
+        title.maxLines = if (single) 2 else 1
+        artist.maxLines = if (single) 2 else 1
+        cover.layoutParams = LinearLayout.LayoutParams(
+            px(if (largePlayer) 268 else if (single) 116 else 64), -1
+        ).apply { rightMargin = px(if (largePlayer) 26 else 12) }
+        timeline.band(if (largePlayer) 64 else if (single) 52 else 42)
+        transportRow.band(if (largePlayer) 80 else if (single) 60 else 48)
+    }
+
+    private fun navigationMenu() {
+        AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Navigation")
+            .setItems(arrayOf("Open maps app", "Home", "Work", "Saved places")) { _, i ->
+                when (i) {
+                    0 -> openMaps()
+                    1 -> navigate(Prefs.home(this))
+                    2 -> navigate(Prefs.work(this))
+                    else -> showPlaces()
+                }
+            }.show()
+    }
+
+
 
     private fun updateClock() {
         val now = Date()
         clock.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
+        focusClock.text = clock.text
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
     }
 
@@ -148,7 +258,13 @@ class HomeActivity : Activity() {
         navTitle.text = guide?.first ?: "NAVIGATION   /   Maps"
         navDetail.text = guide?.second.orEmpty()
         navDetail.visibility = if (guide?.second.isNullOrBlank()) View.GONE else View.VISIBLE
-        shortcutsRow.visibility = if (guide == null) View.VISIBLE else View.GONE
+        val changed = guideHeading.text.toString() != guide?.first.orEmpty()
+        guideHeading.text = guide?.first.orEmpty()
+        guideBody.text = guide?.second.orEmpty()
+        guideBody.visible(!guide?.second.isNullOrBlank())
+        if (changed) fullGuide.scrollTo(0, 0)
+        dashboard.guidance(!guide?.first.isNullOrBlank())
+        renderLayout()
     }
 
     private fun showTrack(t: MediaBridge.Track) {
@@ -158,7 +274,12 @@ class HomeActivity : Activity() {
         cover.visibility = if (t.art == null) View.GONE else View.VISIBLE
         playBtn.playing = t.playing
         timeline.bind(t)
-
+        val now = android.os.SystemClock.elapsedRealtime()
+        dashboard.playback(t.playing, t !== MediaBridge.empty, now)
+        content.removeCallbacks(expirePause)
+        val delay = dashboard.remaining(now)
+        if (delay > 0) content.postDelayed(expirePause, delay)
+        renderLayout()
     }
 
     private fun toggleNightMode() {
@@ -196,7 +317,7 @@ class HomeActivity : Activity() {
             }
             dock.addView(item.weight(1f, true, 2))
         }
-        dock.visibility = if (dock.childCount > 0) View.VISIBLE else View.GONE
+        dock.visible(dock.childCount > 0 && rendered?.full != true)
     }
 
     // Scale against the landscape display, including units with a non-mdpi density.
@@ -252,7 +373,15 @@ class HomeActivity : Activity() {
         date = label("", 15, muted)
         nightBtn = key(NightMode.glyph(this)) { toggleNightMode() }
         nightBtn.contentDescription = "Toggle day or night"
-        val top = row(
+        focusTitle = label("", 20, blue).apply { gravity = Gravity.CENTER }
+        focusClock = label("--:--", 23).apply { gravity = Gravity.CENTER }
+        focusBar = row(
+            key("Back", 1.3f, true) { focus(null) },
+            focusTitle.weight(4.6f),
+            focusClock.weight(1.3f)
+        ).band(50)
+        focusBar.visible(false)
+        top = row(
             clock.weight(1.5f), date.weight(2.8f),
             key("Mode") { chooseDisplayMode { recreate() } },
             nightBtn,
@@ -280,13 +409,13 @@ class HomeActivity : Activity() {
         rpm = label("-- RPM", 16, blue)
         rpmBar = RpmBarView(this)
         carLine = label("", 16)
-        val cluster = panel(col(
+        cluster = panel(col(
             row(badge.weight(1f), obdState.weight(1.35f)).band(28),
             row(col(speed, speedUnit, gravity = Gravity.CENTER).weight(1f),
                 carArt.weight(2.1f)).weight(1f, false),
             row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
             carLine.band(36)
-        )) { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) }
+        )) { focus(Panel.CAR) }
         cluster.setOnLongClickListener {
             startActivity(Intent(this, HudActivity::class.java))
             true
@@ -300,53 +429,58 @@ class HomeActivity : Activity() {
             setSingleLine(false)
             maxLines = 2
         }
-        shortcutsRow = row(
-                key("Home") { navigate(Prefs.home(this)) },
-                key("Work") { navigate(Prefs.work(this)) },
-                key("Places") { showPlaces() }
-            ).band(48)
-        val maps = panel(col(
-            col(navTitle, navDetail, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
-            shortcutsRow
-        )) {
-            val guide = CompanionLink.guidance
-            if (guide == null) openMaps()
-            else AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
-                .setTitle("Google Maps • phone")
-                .setMessage(guide.first + "\n" + guide.second)
-                .setPositiveButton("Close", null).show()
+        briefGuide = col(navTitle, navDetail, gravity = Gravity.CENTER_VERTICAL)
+        guideHeading = label("", 36, blue).apply { setSingleLine(false) }
+        guideBody = label("", 24, muted).apply {
+            setSingleLine(false)
+            setPadding(0, px(16), 0, 0)
+        }
+        fullGuide = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(col(guideHeading, guideBody, gravity = Gravity.CENTER_VERTICAL).apply {
+                setPadding(px(24), px(12), px(24), px(12))
+            })
+        }
+        maps = panel(col(briefGuide.weight(1f, false), fullGuide.weight(1f, false))) {
+            focus(Panel.MAPS)
         }
 
-        title = label("", 20)
-        artist = label("", 15, muted)
+        title = label("", 20).apply { setSingleLine(false) }
+        artist = label("", 15, muted).apply { setSingleLine(false) }
         cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(px(64), -1).apply { rightMargin = px(12) }
         }
         playBtn = Transport(this, 0, blue) { MediaBridge.playPause(this) }
         timeline = Timeline(this, blue, true)
-        val music = panel(col(
+        transportRow = row(Transport(this, -1, blue) { MediaBridge.prev(this) }.weight(1f),
+            playBtn.weight(1f), Transport(this, 1, blue) { MediaBridge.next(this) }.weight(1f)).band(48)
+        music = panel(col(
             row(cover, col(title, artist, gravity = Gravity.CENTER_VERTICAL).weight(1f)).weight(1f, false),
-            timeline.band(42),
-            row(Transport(this, -1, blue) { MediaBridge.prev(this) }.weight(1f), playBtn.weight(1f),
-                Transport(this, 1, blue) { MediaBridge.next(this) }.weight(1f)).band(48)
-        )) { openMusic() }
+            timeline.band(42), transportRow
+        )) { focus(Panel.MUSIC) }
 
-        val side = col(maps.weight(1f, false), View(this).band(6), music.weight(1.5f, false))
-        val center = row(cluster.weight(1.32f), View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(px(6), -1)
-        }, side.weight(1f)).weight(1f, false)
-        val shortcuts = row(
-            key("DRIVE HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
+        middleGap = View(this).band(6)
+        side = col(maps.weight(1f, false), middleGap, music.weight(1.5f, false))
+        sideGap = View(this).apply { layoutParams = LinearLayout.LayoutParams(px(6), -1) }
+        val center = row(cluster.weight(1.32f), sideGap, side.weight(1f)).weight(1f, false)
+        bottomGap = View(this).band(6)
+        shortcuts = row(
+            key("Drive HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
             key("Car stats") { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) },
-            key("Phone & audio") { PhoneLinks.show(this) },
-            key("Apps") { startActivity(Intent(this, AppsActivity::class.java)) }
+            key("Maps") { navigationMenu() },
+            key("Music") {
+                if (CompanionLink.track != null || MediaBridge.last !== MediaBridge.empty) focus(Panel.MUSIC)
+                else openMusic()
+            },
+            key("Phone & audio", 1.35f) { PhoneLinks.show(this) },
+            key("Apps", 0.75f) { startActivity(Intent(this, AppsActivity::class.java)) }
         ).band(56)
         dock = row(gravity = Gravity.CENTER).apply {
             band(56)
             visibility = View.GONE
         }
-        return col(top, View(this).band(6), center, View(this).band(6), shortcuts, dock).apply {
+        return col(top, focusBar, View(this).band(6), center, bottomGap, shortcuts, dock).apply {
             setPadding(px(10), px(8), px(10), px(8))
             setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xBF030810.toInt())
         }

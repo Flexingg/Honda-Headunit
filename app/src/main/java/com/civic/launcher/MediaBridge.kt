@@ -21,7 +21,8 @@ object MediaBridge {
         val generation: Int = 0, val art: android.graphics.Bitmap? = null)
 
     var listener: ((Track) -> Unit)? = null
-    var last = Track("Nothing playing", "Tap to open music", false); private set
+    val empty = Track("Nothing playing", "Tap to open music", false)
+    var last = empty; private set
 
     private val ACTIONS = arrayOf(
         "com.android.music.metachanged", "com.android.music.playstatechanged",

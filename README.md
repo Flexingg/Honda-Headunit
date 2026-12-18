@@ -1,5 +1,14 @@
 # Civic Launcher
 
+## Launcher 1.5 • expandable dashboard
+
+This update works with Civic Companion 1.1 and keeps the existing Bluetooth format. Only the head-unit launcher needs updating from 1.4.
+
+- Tap the car, music artwork/title or current guidance to expand that panel. The Back button and Android Back return to the current dashboard. Play controls and the scrubber keep their own touch actions. Hold the car for Drive HUD.
+- The car occupies all available space with no music or guidance. One active side panel fills the right column. With both active, guidance sits above music. Ending guidance or losing the focused source returns to the dashboard.
+- Pausing keeps the dashboard player for 30 seconds. An expanded player stays visible while the session remains available. Music can reopen a paused session. Maps still offers the local navigation app and saved destinations.
+- Full-screen guidance shows the text shared by the companion. Use Honda Android Auto separately for the moving map.
+
 ## Launcher 1.4 and phone 1.1
 
 Install both APKs from the same build. The Bluetooth frame changed, so earlier companions cannot connect. Leave the factory launcher available while testing. Preserve your settings and the working APKs if Android reports a signing mismatch.
