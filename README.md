@@ -1,6 +1,9 @@
 # Civic Launcher
 
-Glass-style, ColorOS-inspired home screen for the **2016 Honda Civic Display Audio** (Android 4.2.2, API 17, 800×480).
+Blue Civic instrument-cluster home screen for the **2016 Honda Civic Display Audio** (Android 4.2.2, API 17, 800×480).
+
+## Display modes
+Use **Mode** on Home or **Settings → Display mode** to select Honda Civic, Porsche 918 Spyder or Race. The choice persists across launches. Race uses a black Home and HUD with electric blue details, a widebody Civic and angled RPM segments. Switching back restores the background you selected. All three styles use the same Civic OBD data, units and alert thresholds.
 
 ## Build
 Open this folder in Android Studio, then **Build → Build APK(s)**, or run `./gradlew assembleRelease`.
@@ -11,7 +14,7 @@ The release APK is R8-shrunk and has no libraries besides the Kotlin stdlib.
 Sideload the APK with your Honda hack or `adb install -r app-release.apk`, press Home, pick **Civic** and choose "Always".
 
 ## What it does
-- Home: clock/date with quick controls (volume −/+, Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work/Saved Places navigation, live car tile with warning alerts & one-tap HUD shortcut, phone, app drawer, and an optional pinned favorites dock
+- Home: clock/date with quick controls (volume −/+, Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work/Saved Places navigation, blue 2016 Civic sedan with live speed, RPM bar, warning alerts and a dedicated Drive HUD button, phone, app drawer, and an optional pinned favorites dock
 - Drive Mode HUD: minimalist low-glare highway/night screen with segmented RPM shift bar, giant digital speedo, boost/coolant/volts/trip readouts, and a slim bottom media strip
 - Apps drawer: long-press any app to pin up to 4 favorites to Home or hide unused factory apps
 - Car stats & OBD Pro: 10 live gauges (speed, RPM, boost/vac PSI, coolant, intake, throttle, load, fuel, battery voltage, live MPG/L per 100km), trip computer (distance, duration, avg/max speed, avg economy, reset), Check Engine DTC scanner & clearer (Mode 03/04), overheat/low-battery/low-fuel alerts, and an offline OBD Simulator mode

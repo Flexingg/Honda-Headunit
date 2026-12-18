@@ -27,6 +27,8 @@ class HomeActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var artist: TextView
     private lateinit var playBtn: TextView
+    private lateinit var rpm: TextView
+    private lateinit var rpmBar: RpmBarView
     private lateinit var speed: TextView
     private lateinit var speedUnit: TextView
     private lateinit var carLine: TextView
@@ -44,7 +46,18 @@ class HomeActivity : Activity() {
             nightBtn.text = NightMode.glyph(this@HomeActivity)
         }
     }
-    private val carListener: (CarData) -> Unit = { d ->
+    private val carListener: (CarData) -> Unit = listener@ { d ->
+        obdState.text = d.state
+        val connected = d.state == "OBD connected" || d.state == "OBD Simulator"
+        val revs = if (connected) d.rpm else Float.NaN
+        rpmBar.setRpm(revs)
+        rpm.text = if (revs.isNaN()) "-- RPM" else "${revs.toInt()} RPM"
+        if (!connected) {
+            speed.text = "--"
+            carLine.text = "Car stats unavailable"
+            carLine.setTextColor(0xFFBCD0E5.toInt())
+            return@listener
+        }
         speed.text = CarBus.speed(this, d)
         speedUnit.text = " " + CarBus.speedUnit(this)
         if (d.alerts.isNotEmpty()) {
@@ -55,7 +68,6 @@ class HomeActivity : Activity() {
                 (if (d.volts.isNaN()) "--" else "%.1fV".format(d.volts))
             carLine.setTextColor(0xFFFFFFFF.toInt())
         }
-        obdState.text = d.state
     }
 
     override fun onCreate(b: Bundle?) {
@@ -63,14 +75,9 @@ class HomeActivity : Activity() {
         MediaBridge.register(this)
         startService(Intent(this, ObdService::class.java))
         nightScrim = glassScreen(content)
-        // Fluid entrance: cards rise in, staggered.
-        val mainRow = (content as LinearLayout).getChildAt(0) as LinearLayout
-        for (i in 0 until mainRow.childCount) mainRow.getChildAt(i).apply {
-            alpha = 0f; translationY = dp(24).toFloat()
-            animate().alpha(1f).translationY(0f).setStartDelay(60L * i).setDuration(380).start()
-        }
     }
 
+    private val mode by lazy { Prefs.displayMode(this) }
     private var themeId = -1
     private var lastWallpaper: String? = null
     private var resumedOnce = false
@@ -78,7 +85,7 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         val curWallpaper = Prefs.wallpaperPath(this)
-        if (resumedOnce && (themeId != Prefs.theme(this) || lastWallpaper != curWallpaper)) {
+        if (resumedOnce && (mode != Prefs.displayMode(this) || themeId != Prefs.theme(this) || lastWallpaper != curWallpaper)) {
             recreate(); return
         }
         resumedOnce = true
@@ -114,7 +121,7 @@ class HomeActivity : Activity() {
 
     private fun showTrack(t: MediaBridge.Track) {
         title.text = t.title; artist.text = t.artist
-        playBtn.text = if (t.playing) "❚❚" else "▶"
+        playBtn.text = if (t.playing) "Pause" else "Play"
     }
 
     private fun adjustVolume(dir: Int) {
@@ -148,115 +155,149 @@ class HomeActivity : Activity() {
             val icon = pm.getApplicationIcon(info)
             val iv = ImageView(this).apply {
                 setImageDrawable(icon)
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(px(26), px(26)).apply { rightMargin = px(8) }
             }
-            val item = glass(row(iv, text(label, 14f, 0.9f), gravity = Gravity.CENTER), 10) {
+            val item = panel(row(iv, this.label(label, 14), gravity = Gravity.CENTER)) {
                 runCatching { startActivity(intent) }.onFailure {
                     Toast.makeText(this, "Can't open $label", Toast.LENGTH_SHORT).show()
                 }
             }
-            dock.addView(item.weight(1f, true, 4))
+            dock.addView(item.weight(1f, true, 2))
         }
         dock.visibility = if (dock.childCount > 0) View.VISIBLE else View.GONE
     }
 
-    private fun build(): View {
-        clock = text("--:--", 56f, face = LIGHT)
-        date = text("", 15f, 0.7f)
-        obdState = text("", 11f, 0.5f)
-
-        val nightPill = pill(NightMode.glyph(this), 40, 16f) { toggleNightMode() }
-        nightBtn = nightPill.getChildAt(0) as TextView
-        val quickControls = row(
-            pill("−", 40, 18f) { adjustVolume(AudioManager.ADJUST_LOWER) },
-            pill("+", 40, 18f) { adjustVolume(AudioManager.ADJUST_RAISE) },
-            nightPill,
-            pill("⚙", 40, 16f) { startActivity(Intent(this, SettingsActivity::class.java)) },
-            gravity = Gravity.CENTER_VERTICAL
-        )
-
-        val clockCard = glass(col(
-            clock, date, obdState,
-            View(this).weight(1f, false),
-            quickControls
-        ), 16) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-
-        title = text("", 20f, face = MEDIUM); artist = text("", 14f, 0.7f)
-        val playPill = pill("▶") { MediaBridge.playPause(this) }
-        playBtn = playPill.getChildAt(0) as TextView
-        val controls = row(
-            pill("⏮") { MediaBridge.prev(this) },
-            playPill,
-            pill("⏭") { MediaBridge.next(this) },
-            gravity = Gravity.CENTER
-        )
-        val mediaCard = glass(col(text("NOW PLAYING", 11f, 0.5f), title, artist,
-            View(this).weight(1f, false), controls), 16) { openMusic() }
-
-        val left = col(clockCard.weight(1.05f, false, 6), mediaCard.weight(1f, false, 6))
-
-        // Maps card
-        val mapsCard = glass(col(
-            text("MAPS", 11f, 0.5f), text("Where to?", 24f, face = MEDIUM),
-            View(this).weight(1f, false),
-            row(
-                chip("⌂  Home") { navigate(Prefs.home(this)) },
-                chip("◼  Work") { navigate(Prefs.work(this)) },
-                chip("★  Places") { showPlaces() }
-            )
-        ), 16) { openMaps() }
-
-        speed = text("--", 34f, face = LIGHT)
-        speedUnit = text(" " + CarBus.speedUnit(this), 13f, 0.6f)
-        carLine = text("", 12f, 0.7f)
-        val hudTag = GlassView(this, 10f).apply {
-            pressable = true; isClickable = true
-            setOnClickListener { startActivity(Intent(this@HomeActivity, HudActivity::class.java)) }
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-            addView(text("HUD ▸", 10f, 0.9f, face = MEDIUM))
-            layoutParams = LinearLayout.LayoutParams(-2, -2)
-        }
-        val carHeader = row(text("CAR", 11f, 0.5f).weight(1f), hudTag, gravity = Gravity.CENTER_VERTICAL)
-        val carCard = glass(col(carHeader,
-            row(speed, speedUnit, gravity = Gravity.BOTTOM), carLine), 14) {
-            startActivity(Intent(this, StatsActivity::class.java))
-        }.apply {
-            setOnLongClickListener {
-                startActivity(Intent(this@HomeActivity, HudActivity::class.java))
-                true
-            }
-        }
-        val appsCard = glass(col(text("⋮⋮", 30f), text("Apps", 14f, 0.8f), gravity = Gravity.CENTER), 12) {
-            startActivity(Intent(this, AppsActivity::class.java))
-        }
-        val phoneCard = glass(col(text("✆", 30f), text("Phone", 14f, 0.8f), gravity = Gravity.CENTER), 12) {
-            launchUri("tel:")
-        }
-        val right = col(
-            mapsCard.weight(1.1f, false, 6),
-            row(carCard.weight(1.6f, true, 6), phoneCard.weight(1f, true, 6), appsCard.weight(1f, true, 6))
-                .weight(1f, false)
-        )
-
-        val mainRow = row(left.weight(1f), right.weight(1.25f))
-        dock = row(gravity = Gravity.CENTER).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
-            ).apply { topMargin = dp(2) }
-            visibility = View.GONE
-        }
-        return col(mainRow.weight(1f, false), dock).apply {
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-        }
+    // Scale against the landscape display, including units with a non-mdpi density.
+    private val scale by lazy {
+        val m = resources.displayMetrics
+        minOf(m.widthPixels / 800f, m.heightPixels / 480f)
     }
 
-    private fun chip(label: String, onClick: () -> Unit) = GlassView(this, 18f).apply {
-        pressable = true; isClickable = true; setOnClickListener { onClick() }
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        addView(text(label, 13f))
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) }
+    private fun px(n: Int) = (n * scale + 0.5f).toInt()
+
+    private fun label(value: String, size: Int, color: Int = -1) =
+        text(value, face = MEDIUM).apply {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * scale)
+            setTextColor(color)
+            includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun panel(child: View, action: () -> Unit) = android.widget.FrameLayout(this).apply {
+        background = mode.surface(mode.panel, px(1).coerceAtLeast(1))
+        setPadding(px(14), px(8), px(14), px(8))
+        addView(child, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setOnClickListener { action() }
+    }
+
+    private fun key(caption: String, weight: Float = 1f, primary: Boolean = false,
+                    action: () -> Unit): TextView {
+        val button = label(caption, 16)
+        button.gravity = Gravity.CENTER
+        button.background = android.graphics.drawable.StateListDrawable().apply {
+            val active = android.graphics.drawable.ColorDrawable(0xFF1166CA.toInt())
+            addState(intArrayOf(android.R.attr.state_pressed), active)
+            addState(intArrayOf(android.R.attr.state_focused),
+                android.graphics.drawable.ColorDrawable(0xFF1166CA.toInt()))
+            addState(intArrayOf(), mode.surface(
+                if (primary) mode.primary else mode.keyFill, px(1).coerceAtLeast(1)))
+        }
+        button.setOnClickListener { action() }
+        button.isFocusable = true
+        button.weight(weight)
+        (button.layoutParams as LinearLayout.LayoutParams).setMargins(px(2), 0, px(2), 0)
+        return button
+    }
+
+    private fun View.band(height: Int): View = apply {
+        layoutParams = LinearLayout.LayoutParams(-1, px(height))
+    }
+
+    private fun build(): View {
+        val blue = mode.accent
+        val muted = 0xFFBCD0E5.toInt()
+        clock = label("--:--", 29)
+        date = label("", 15, muted)
+        nightBtn = key(NightMode.glyph(this)) { toggleNightMode() }
+        nightBtn.contentDescription = "Toggle day or night"
+        val top = row(
+            clock.weight(1.45f), date.weight(2.25f),
+            key("Mode") { chooseDisplayMode { recreate() } },
+            key("VOL −") { adjustVolume(AudioManager.ADJUST_LOWER) },
+            key("VOL +") { adjustVolume(AudioManager.ADJUST_RAISE) },
+            nightBtn,
+            key("Settings", 1.4f) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        ).band(50)
+
+        val badge = label(mode.badge, 19, blue).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
+        }
+        obdState = label("", 14, muted).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        val carArt = ImageView(this).apply {
+            setImageResource(mode.artwork)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = mode.title
+        }
+        speed = label("--", 69).apply {
+            gravity = Gravity.CENTER
+            if (mode == DisplayMode.RACE) {
+                paint.textSkewX = -0.12f
+                setTextColor(blue)
+            }
+        }
+        speedUnit = label("", 16, muted).apply { gravity = Gravity.CENTER }
+        rpm = label("-- RPM", 16, blue)
+        rpmBar = RpmBarView(this)
+        carLine = label("", 16)
+        val cluster = panel(col(
+            row(badge.weight(1f), obdState.weight(1.35f)).band(28),
+            row(col(speed, speedUnit, gravity = Gravity.CENTER).weight(1f),
+                carArt.weight(2.1f)).weight(1f, false),
+            row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
+            carLine.band(36)
+        )) { startActivity(Intent(this, StatsActivity::class.java)) }
+        cluster.setOnLongClickListener {
+            startActivity(Intent(this, HudActivity::class.java))
+            true
+        }
+
+        val maps = panel(col(
+            label("NAVIGATION   /   Maps", 18, blue).weight(1f, false),
+            row(
+                key("Home") { navigate(Prefs.home(this)) },
+                key("Work") { navigate(Prefs.work(this)) },
+                key("Places") { showPlaces() }
+            ).band(48)
+        )) { openMaps() }
+
+        title = label("", 20)
+        artist = label("", 15, muted)
+        playBtn = key("Play", primary = true) { MediaBridge.playPause(this) }
+        val music = panel(col(
+            col(title, artist, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
+            row(key("Prev") { MediaBridge.prev(this) }, playBtn,
+                key("Next") { MediaBridge.next(this) }).band(48)
+        )) { openMusic() }
+
+        val side = col(maps.weight(1f, false), View(this).band(6), music.weight(1.25f, false))
+        val center = row(cluster.weight(1.32f), View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(px(6), -1)
+        }, side.weight(1f)).weight(1f, false)
+        val shortcuts = row(
+            key("DRIVE HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
+            key("Car stats") { startActivity(Intent(this, StatsActivity::class.java)) },
+            key("Phone") { launchUri("tel:") },
+            key("Apps") { startActivity(Intent(this, AppsActivity::class.java)) }
+        ).band(56)
+        dock = row(gravity = Gravity.CENTER).apply {
+            band(56)
+            visibility = View.GONE
+        }
+        return col(top, View(this).band(6), center, View(this).band(6), shortcuts, dock).apply {
+            setPadding(px(10), px(8), px(10), px(8))
+            setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xBF030810.toInt())
+        }
     }
 
     private fun showPlaces() {

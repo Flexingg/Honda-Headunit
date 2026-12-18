@@ -48,6 +48,9 @@ class SettingsActivity : Activity() {
             item("Units", if (Prefs.imperial(this)) "mph / °F / mpg" else "km/h / °C / L/100") {
                 Prefs.setImperial(this, !Prefs.imperial(this)); render()
             },
+            item("Display mode", Prefs.displayMode(this).title) {
+                chooseDisplayMode { render() }
+            },
             item("Theme", arrayOf("Aurora", "Sunset", "Forest")[Prefs.theme(this)]) {
                 Prefs.setTheme(this, (Prefs.theme(this) + 1) % 3)
                 Prefs.setWallpaperPath(this, null)

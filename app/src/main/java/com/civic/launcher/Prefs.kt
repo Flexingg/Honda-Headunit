@@ -8,6 +8,13 @@ object Prefs {
     fun setObdMac(c: Context, v: String) = p(c).edit().putString("obd", v).apply()
     fun imperial(c: Context) = p(c).getBoolean("imperial", true)
     fun setImperial(c: Context, v: Boolean) = p(c).edit().putBoolean("imperial", v).apply()
+    fun displayMode(c: Context): DisplayMode {
+        val saved = p(c).getString("display_mode", null)
+        return DisplayMode.values().firstOrNull { it.name == saved } ?: DisplayMode.CIVIC
+    }
+    fun setDisplayMode(c: Context, mode: DisplayMode) =
+        p(c).edit().putString("display_mode", mode.name).apply()
+
     fun theme(c: Context) = p(c).getInt("theme", 0)
     fun setTheme(c: Context, v: Int) = p(c).edit().putInt("theme", v).apply()
     fun home(c: Context): String = p(c).getString("home", "") ?: ""
