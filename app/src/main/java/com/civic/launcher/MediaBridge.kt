@@ -64,9 +64,7 @@ object MediaBridge {
             c.sendOrderedBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, down), null)
             c.sendOrderedBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, up), null)
         }
-        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-            last = last.copy(playing = !last.playing); listener?.invoke(last)
-        }
+        // A factory receiver can ignore the event. Only its status should confirm playback.
     }
 
     private fun dispatchViaAudioService(vararg events: KeyEvent): Boolean = try {

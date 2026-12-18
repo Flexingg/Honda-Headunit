@@ -49,6 +49,8 @@ object Prefs {
     fun setNavApp(c: Context, pkg: String?) = p(c).edit().putString("nav_app", pkg ?: "").apply()
 
     // Simulated OBD-II stream for testing gauges/HUD without a live ELM327 adapter
+    fun obdPaused(c: Context) = p(c).getBoolean("obd_paused", false)
+    fun setObdPaused(c: Context, paused: Boolean) = p(c).edit().putBoolean("obd_paused", paused).apply()
     fun obdSim(c: Context) = p(c).getBoolean("obd_sim", false)
     fun setObdSim(c: Context, v: Boolean) = p(c).edit().putBoolean("obd_sim", v).apply()
 

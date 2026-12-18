@@ -121,7 +121,7 @@ class HomeActivity : Activity() {
 
     private fun showTrack(t: MediaBridge.Track) {
         title.text = t.title; artist.text = t.artist
-        playBtn.text = if (t.playing) "Pause" else "Play"
+        playBtn.text = if (t.playing) "Pause" else "Play / II"
     }
 
     private fun adjustVolume(dir: Int) {
@@ -287,7 +287,7 @@ class HomeActivity : Activity() {
         val shortcuts = row(
             key("DRIVE HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
             key("Car stats") { startActivity(Intent(this, StatsActivity::class.java)) },
-            key("Phone") { launchUri("tel:") },
+            key("Phone & audio") { PhoneLinks.show(this) },
             key("Apps") { startActivity(Intent(this, AppsActivity::class.java)) }
         ).band(56)
         dock = row(gravity = Gravity.CENTER).apply {

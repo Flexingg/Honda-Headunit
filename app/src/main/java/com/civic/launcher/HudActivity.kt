@@ -118,11 +118,12 @@ class HudActivity : Activity() {
                 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt()
         )
         tripText.text = "${CarBus.distance(this, d.tripKm)}  ·  ${CarBus.economy(this, d.avgMpg)}"
-        if (d.alerts.isNotEmpty()) {
-            alertText.text = "⚠ " + d.alerts.joinToString(" · ")
+        val source = if (d.state == "OBD Simulator") "SIMULATOR" else if (d.state != "OBD connected") "NO LIVE DATA" else ""
+        if (source.isNotEmpty() || d.alerts.isNotEmpty()) {
+            alertText.text = (listOf(source) + d.alerts).filter { it.isNotEmpty() }.joinToString(" · ")
             alertText.visibility = View.VISIBLE
         } else {
-            alertText.visibility = View.GONE
+            alertText.visibility = View.INVISIBLE
         }
     }
 
@@ -134,7 +135,8 @@ class HudActivity : Activity() {
         clockText = text("--:--", 18f, 0.8f, face = LIGHT)
         alertText = text("", 12f, face = MEDIUM).apply {
             setTextColor(0xFFFFD43B.toInt())
-            visibility = View.GONE
+            gravity = Gravity.CENTER
+            visibility = View.INVISIBLE
         }
         val nightPill = pill(NightMode.glyph(this), 38, 15f) { toggleNightMode() }
         nightBtn = nightPill.getChildAt(0) as TextView
@@ -143,8 +145,7 @@ class HudActivity : Activity() {
             pill("‹", 38, 18f) { finish() },
             text(if (mode == DisplayMode.CIVIC) "DRIVE HUD" else mode.badge,
                 13f, face = MEDIUM).apply { setTextColor(mode.accent) },
-            View(this).weight(1f),
-            alertText,
+            alertText.weight(1f),
             View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(12), 1) },
             clockText,
             View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(8), 1) },
