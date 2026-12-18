@@ -1,14 +1,16 @@
 # Civic Launcher
 
-## Companion 1.2
+## Launcher 1.7 and Companion 1.3
 
-The phone dashboard previews shared music, artwork, progress and Maps guidance while connected. Check each sharing switch for its current status. The report actions appear after a report arrives. No new permissions or protocol changes.
+Update both apps together. The new Bluetooth frame adds an on-demand queue to the full-screen player. The car uses its original single view in all three modes with speed-responsive rims. Rotation is decorative and stops below 3 km/h or if speed updates expire.
 
-## Launcher 1.6 • music and turntable
+### Up next
 
-Update the launcher only if you already use Companion 1.1. The player pulls an accent from the cover and uses a record graphic if the session has no artwork. The large view places the cover beside the controls. Timeline and seek availability still follow the phone session.
+Enable music sharing, play Spotify on the paired phone, expand music and tap **Up next** while parked. The read-only list shows up to ten upcoming items. Back closes it. Android queues can be partial or absent. The companion looks for a known current item before listing subsequent entries.
 
-While parked, expand the car and drag horizontally across the artwork. Tap to restore the original view. The 36-angle turntable uses stylized illustrations mirrored across the two sides. Regenerate the atlases with Pillow by running tools/studio.py and copying the three WebPs into drawable-nodpi with the studio_ prefix. The dashboard uses the original artwork with rotating rims above a 3 km/h noise threshold. Wheel rotation is decorative and speed-limited. A moving reading exits turntable mode. Missing speed cannot establish whether the car is parked.
+If Android supplies no upcoming items, you can optionally connect Spotify. Register a personal Web API app at https://developer.spotify.com/dashboard with the exact redirect `http://127.0.0.1:43827/callback`. In Companion choose **Link Spotify**, paste the public Client ID, and approve read-only playback access in the browser. Return to Companion and check for **Spotify linked**. Never enter a client secret. Sign in to the account playing on the phone.
+
+The phone uses OAuth PKCE, a temporary loopback callback and app-private token storage. The phone Internet permission supports Spotify sign-in and queue retrieval. Only the phone contacts Spotify. It requests the queue while the panel is open with music sharing enabled and a Spotify session, refreshing on track changes or after 30 seconds. Disconnect Spotify removes the phone tokens. Revoke access in your Spotify account to invalidate the grant. The launcher receives queue text only. Existing playback controls, artwork, and navigation behavior are unchanged.
 
 ## Launcher 1.5 • expandable dashboard
 

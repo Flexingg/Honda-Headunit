@@ -136,6 +136,10 @@ class PhoneActivity : Activity() {
         val music = option("music","Music · Spotify first") { access() }
         val maps = option("maps","Google Maps directions") { access() }
         sharing.action("Review notification access") { access() }
+        val account = body.card()
+        account.line("Spotify queue",21,bold=true)
+        val info = account.line("",14,soft,6)
+        val link = account.action("Link Spotify") { SpotifyQueue.configure(this) }
         val records = body.card()
         records.line("Vehicle discovery",21,bold=true)
         reportStatus = records.line("",14,soft,6)
@@ -168,6 +172,8 @@ class PhoneActivity : Activity() {
         }
         paintLive = {
             val live = LinkService.preview
+            info.text = SpotifyQueue.status(this)
+            link.text = if (SpotifyQueue.linked(this)) "Disconnect Spotify" else "Link Spotify" 
             val connecting = LinkService.status.startsWith("Connecting")
             status.text = when {
                 live != null -> "Connected"

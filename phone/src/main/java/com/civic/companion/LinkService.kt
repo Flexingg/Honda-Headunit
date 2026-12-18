@@ -147,6 +147,8 @@ class LinkService : Service(), LocationListener {
         check(input.readInt() == CivicWire.HELLO)
         val battery = getSystemService(BatteryManager::class.java)!!
         val receiver = Transfer.Reader()
+        val upcoming = SessionQueue(applicationContext)
+        var showQueue = false
         var saved = false
         var lastKey: List<Any?> = emptyList()
         var generation = 0
@@ -184,11 +186,15 @@ class LinkService : Service(), LocationListener {
             output.writeInt(art.size)
             output.write(art)
             output.writeBoolean(saved)
+            val queue = upcoming.snapshot(showQueue,session,generation,metadata)
+            output.writeBoolean(queue != null)
+            queue?.write(output)
             output.flush()
             val command = input.readUnsignedByte()
             val target = input.readInt()
             val seek = input.readLong()
             val report = receiver.read(input)
+            showQueue = input.readBoolean()
             saved = false
             if (report != null) { saveReport(report); saved = true }
             handler.removeCallbacks(timeout)

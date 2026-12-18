@@ -28,6 +28,7 @@ object CompanionLink {
         private set
     var guidance: Pair<String, String>? = null
         private set
+    @Volatile var onQueue: ((UpNext) -> Unit)? = null
     var onGuidance: (() -> Unit)? = null
     private val command = AtomicInteger()
     private val seek = AtomicReference<Pair<Int, Long>?>(null)
@@ -90,6 +91,7 @@ object CompanionLink {
     }
 
     private fun clear(message: String) {
+        onQueue?.invoke(UpNext("Phone disconnected"))
         status = message
         speed = null
         battery = null
@@ -174,6 +176,7 @@ object CompanionLink {
                     }
                     val cover = album
                     val confirmed = input.readBoolean()
+                    val queue = if (input.readBoolean()) UpNext.read(input) else null
                     val requested = seek.getAndSet(null)
                     output.writeByte(if (requested != null) CivicWire.SEEK else command.getAndSet(0))
                     output.writeInt(requested?.first ?: 0)
@@ -183,10 +186,12 @@ object CompanionLink {
                         update { ReportLink.status = "Saved on phone" }
                     }
                     if (packet == null || packet.complete) output.writeInt(0) else packet.write(output)
+                    output.writeBoolean(onQueue != null)
                     output.flush()
                     ui.removeCallbacks(timeout)
                     ui.postDelayed(timeout, 5000)
                     update {
+                        if (queue != null) onQueue?.invoke(queue)
                         status = "Phone connected"
                         battery = level
                         if (guide != guidance) {

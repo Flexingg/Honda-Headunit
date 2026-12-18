@@ -151,7 +151,7 @@ class HomeActivity : Activity() {
         content.removeCallbacks(expirePause)
         CompanionLink.onGuidance = null
         carArt.speed(null)
-        carArt.reset()
+        queueDialog?.dismiss()
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
@@ -187,7 +187,7 @@ class HomeActivity : Activity() {
         top.visible(!full)
         focusBar.visible(full)
         focusTitle.text = when (layout.focus) {
-            Panel.CAR -> "Swipe car while parked  •  Tap to reset"
+            Panel.CAR -> "Vehicle"
             Panel.MAPS -> "Google Maps   /   Guidance"
             Panel.MUSIC -> "Now playing"
             null -> ""
@@ -219,7 +219,8 @@ class HomeActivity : Activity() {
 
         val largePlayer = layout.focus == Panel.MUSIC
         music.format(largePlayer,layout.stacked)
-        carArt.expanded = layout.focus == Panel.CAR
+        queueKey.visible(largePlayer)
+        if (!largePlayer) queueDialog?.dismiss()
     }
 
     private fun navigationMenu() {
@@ -352,6 +353,50 @@ class HomeActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, px(height))
     }
 
+    private lateinit var queueKey: TextView
+    private var queueDialog: AlertDialog? = null
+
+    private fun openQueue() {
+        if (queueDialog != null) return
+        val rows = col()
+        val scroll = android.widget.ScrollView(this).apply {
+            setBackgroundColor(0xff090f1a.toInt())
+            addView(rows)
+        }
+        var previous: com.civic.shared.UpNext? = null
+        fun render(list: com.civic.shared.UpNext) {
+            if (previous == list) return
+            previous = list
+            rows.removeAllViews()
+            rows.addView(label(list.note,17,mode.accent).apply {
+                setSingleLine(false)
+                setPadding(px(20),px(14),px(20),px(14))
+            })
+            list.rows.forEachIndexed { i,item ->
+                rows.addView(row(label((i+1).toString(),18,mode.accent).apply {
+                    gravity = Gravity.CENTER
+                }.weight(1f),col(label(item.title,20),label(item.artist,16,0xffbed0e2.toInt()),
+                    gravity=Gravity.CENTER_VERTICAL).weight(9f)).apply {
+                    setPadding(0,0,px(14),0)
+                    if (i%2 == 0) setBackgroundColor(0xff132136.toInt())
+                }.band(64))
+            }
+            scroll.scrollTo(0,0)
+        }
+        val dialog = AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Up next").setView(scroll).setNegativeButton("Back",null).create()
+        queueDialog = dialog
+        dialog.setOnDismissListener {
+            CompanionLink.onQueue = null
+            queueDialog = null
+        }
+        render(com.civic.shared.UpNext(if (CompanionLink.track == null)
+            "Connect Civic Companion and enable music sharing." else "Checking the phone queue…"))
+        CompanionLink.onQueue = ::render
+        dialog.show()
+        dialog.window?.setLayout(px(690),px(430))
+    }
+
     private fun build(): View {
         val blue = mode.accent
         val muted = 0xFFBCD0E5.toInt()
@@ -361,9 +406,11 @@ class HomeActivity : Activity() {
         nightBtn.contentDescription = "Toggle day or night"
         focusTitle = label("", 20, blue).apply { gravity = Gravity.CENTER }
         focusClock = label("--:--", 23).apply { gravity = Gravity.CENTER }
+        queueKey = key("Up next",1.35f) { openQueue() }
         focusBar = row(
             key("Back", 1.3f, true) { focus(null) },
             focusTitle.weight(4.6f),
+            queueKey,
             focusClock.weight(1.3f)
         ).band(50)
         focusBar.visible(false)
@@ -379,13 +426,7 @@ class HomeActivity : Activity() {
             if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
         }
         obdState = label("", 14, muted).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        carArt = StudioCar(this,mode).apply {
-            setOnClickListener { if (expanded) reset() else this@HomeActivity.focus(Panel.CAR) }
-            setOnLongClickListener {
-                startActivity(Intent(this@HomeActivity,HudActivity::class.java))
-                true
-            }
-        }
+        carArt = StudioCar(this,mode)
         speed = label("--", 69).apply {
             gravity = Gravity.CENTER
             if (mode == DisplayMode.RACE) {
