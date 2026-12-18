@@ -148,6 +148,8 @@ class HomeActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
+        CompanionLink.onReply = ::reply
+        CompanionLink.onBands = music::spectrum
         CompanionLink.onGuidance = ::showGuide
         showGuide()
         MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
@@ -161,6 +163,9 @@ class HomeActivity : Activity() {
     override fun onPause() {
         content.removeCallbacks(expirePause)
         CompanionLink.wantPreview = false
+        CompanionLink.onReply = null
+        CompanionLink.onBands = null
+        music.spectrum(ByteArray(0))
         CompanionLink.onGuidance = null
         carArt.speed(null)
         queueDialog?.dismiss()
@@ -234,6 +239,8 @@ class HomeActivity : Activity() {
         val largePlayer = layout.focus == Panel.MUSIC
         music.format(largePlayer,layout.stacked)
         queueKey.visible(largePlayer)
+        listsKey.visible(largePlayer)
+        saveKey.visible(largePlayer)
         if (!largePlayer) queueDialog?.dismiss()
     }
 
@@ -428,6 +435,26 @@ class HomeActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(-1, px(height))
     }
 
+    private fun phoneAction(action:String) {
+        Toast.makeText(this,if(CompanionLink.request(action)) "Request sent" else "Connect Companion or retry",Toast.LENGTH_SHORT).show()
+    }
+    private fun reply(r:com.civic.shared.Reply) {
+        if(r.offset<0) { Toast.makeText(this,r.note,Toast.LENGTH_LONG).show(); return }
+        if(r.entries.isEmpty() && !r.more) { Toast.makeText(this,"No playlists found",Toast.LENGTH_LONG).show(); return }
+        val dialog=AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Spotify playlists  /  "+(r.offset/20+1))
+            .setItems(r.entries.map { it.name }.toTypedArray()) { _,i ->
+                val selected=r.entries[i]
+                AlertDialog.Builder(this).setTitle(selected.name)
+                    .setMessage("Play on the active Spotify device?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Play") { _,_-> phoneAction("play:"+selected.id) }.show()
+            }.setNegativeButton("Close",null)
+        if(r.more) dialog.setPositiveButton("Next") { _,_-> phoneAction("list:"+(r.offset+20)) }
+        if(r.offset>0) dialog.setNeutralButton("Previous") { _,_-> phoneAction("list:"+(r.offset-20)) }
+        dialog.show()
+    }
+    private lateinit var listsKey:TextView
+    private lateinit var saveKey:TextView
     private lateinit var queueKey: TextView
     private var queueDialog: AlertDialog? = null
 
@@ -482,10 +509,12 @@ class HomeActivity : Activity() {
         focusTitle = label("", 20, blue).apply { gravity = Gravity.CENTER }
         focusClock = label("--:--", 23).apply { gravity = Gravity.CENTER }
         queueKey = key("Up next",1.35f) { openQueue() }
+        listsKey=key("Playlists",1.45f) { phoneAction("list:0") }
+        saveKey=key("Save",1.05f) { phoneAction("save:"+CompanionLink.track?.generation) }
         focusBar = row(
             key("Back", 1.3f, true) { focus(null) },
             focusTitle.weight(4.6f),
-            queueKey,
+            listsKey,saveKey,queueKey,
             focusClock.weight(1.3f)
         ).band(50)
         focusBar.visible(false)
@@ -580,7 +609,8 @@ class HomeActivity : Activity() {
                 if (CompanionLink.track != null || MediaBridge.last !== MediaBridge.empty) focus(Panel.MUSIC)
                 else openMusic()
             },
-            key("Phone & audio", 1.35f) { PhoneLinks.show(this) },
+            key("Phone", 1f) { PhoneLinks.show(this) },
+            key("Assistant",1.15f) { phoneAction("voice") },
             key("Apps", 0.75f) { startActivity(Intent(this, AppsActivity::class.java)) }
         ).band(56)
         dock = row(gravity = Gravity.CENTER).apply {

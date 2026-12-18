@@ -28,6 +28,10 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
     private val cover = RectF()
     private val bounds = RectF()
     private val halo = RectF()
+    private var bands=ByteArray(0)
+    fun spectrum(values:ByteArray) {
+        if(!values.contentEquals(bands)) { bands=values; invalidate() }
+    }
     private var accent = fallback
     private var bitmap: Bitmap? = null
     private var art: BitmapShader? = null
@@ -151,6 +155,17 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
             c.drawCircle(x,y,s*.155f,brush)
             brush.color = Color.BLACK
             c.drawCircle(x,y,s*.027f,brush)
+        }
+        if (full && bands.size==16) {
+            brush.color=accent
+            val right=width-32*u
+            val base=height-14*u
+            val slot=(right-statusX)/16
+            for(i in bands.indices) {
+                val x=statusX+i*slot
+                val level=bands[i].toInt().coerceIn(0,100)
+                c.drawRect(x,base-(2+level*.17f)*u,x+slot*.74f,base,brush)
+            }
         }
         if (showStatus) {
             brush.color = accent

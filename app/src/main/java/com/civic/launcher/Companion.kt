@@ -33,6 +33,10 @@ object CompanionLink {
         private set
     var drive = DriveInfo()
         private set
+    var onReply: ((Reply)->Unit)?=null
+    var onBands: ((ByteArray)->Unit)?=null
+    private val extra=AtomicReference("")
+    fun request(action:String):Boolean = status=="Phone connected" && extra.compareAndSet("",action)
     private val destination = AtomicReference("")
     fun route(address: String): Boolean {
         if (status != "Phone connected" || address.length !in 1..240) return false
@@ -111,6 +115,8 @@ object CompanionLink {
         seek.set(null)
         if (transfer.getAndSet(null) != null) ReportLink.status = "Transfer interrupted • resend"
         track = null
+        extra.set("")
+        onBands?.invoke(ByteArray(0))
         destination.set("")
         previewLive = false
         picture = null
@@ -201,6 +207,10 @@ object CompanionLink {
                         if (bounds.outWidth != 480 || bounds.outHeight != 480) throw IOException("Bad map size")
                         BitmapFactory.decodeByteArray(preview,0,preview.size)
                     } else null
+                    val response=if(input.readBoolean()) Reply.read(input) else null
+                    val count=input.readUnsignedByte()
+                    if(count!=0 && count!=16) throw IOException()
+                    val bands=ByteArray(count).also { input.readFully(it) }
                     val requested = seek.getAndSet(null)
                     output.writeByte(if (requested != null) CivicWire.SEEK else command.getAndSet(0))
                     output.writeInt(requested?.first ?: 0)
@@ -213,10 +223,13 @@ object CompanionLink {
                     output.writeBoolean(onQueue != null)
                     output.writeBoolean(wantPreview)
                     output.writeUTF(destination.getAndSet(""))
+                    output.writeUTF(extra.getAndSet(""))
                     output.flush()
                     ui.removeCallbacks(timeout)
                     ui.postDelayed(timeout, 5000)
                     update {
+                        if(response!=null) onReply?.invoke(response)
+                        onBands?.invoke(bands)
                         if (queue != null) onQueue?.invoke(queue)
                         status = "Phone connected"
                         battery = level

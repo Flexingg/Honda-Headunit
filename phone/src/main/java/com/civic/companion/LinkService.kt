@@ -211,6 +211,10 @@ class LinkService : Service(), LocationListener {
         }
         val battery = getSystemService(BatteryManager::class.java)!!
         val receiver = Transfer.Reader()
+        val spectrum=Spectrum(applicationContext)
+        val reply=java.util.concurrent.atomic.AtomicReference<Reply?>()
+        val currentId=java.util.concurrent.atomic.AtomicInteger()
+        try {
         val upcoming = SessionQueue(applicationContext)
         var showQueue = false
         var wantPreview = false
@@ -234,6 +238,7 @@ class LinkService : Service(), LocationListener {
             val key = listOf(session?.sessionToken, metadata?.description?.mediaId, metadata?.description?.title?.toString(),
                 metadata?.description?.subtitle?.toString(), duration)
             if (lastKey != key) { lastKey = key; generation++; lastCover = null }
+            currentId.set(generation)
             val art = if (lastCover != null) ByteArray(0) else thumbnail(metadata)
             if (art.isNotEmpty()) lastCover = art
             val speed = CivicWire.speed(fix)
@@ -263,6 +268,12 @@ class LinkService : Service(), LocationListener {
                 image == null || sentPreview === image -> ByteArray(0)
                 else -> image
             })
+            val response=reply.getAndSet(null)
+            output.writeBoolean(response!=null)
+            response?.write(output)
+            val bands=spectrum.read(music && playing)
+            output.writeByte(bands.size)
+            output.write(bands)
             sentPreview = image
             output.flush()
             val command = input.readUnsignedByte()
@@ -273,6 +284,22 @@ class LinkService : Service(), LocationListener {
             wantPreview = input.readBoolean()
             if (socket === link) MapPreview.requested = wantPreview
             val destination = input.readUTF()
+            val action=input.readUTF()
+            if(action.isNotEmpty() && action.length<=60) {
+                val id=generation
+                if(action=="voice") handler.post {
+                    if(socket===link) reply.set(Reply(if(options.getBoolean("assistant",false))
+                        runCatching { VoiceActivity.request(this) }.getOrDefault("Could not open assistant")
+                        else "Enable the assistant shortcut in Companion"))
+                } else if(!music) reply.set(Reply("Enable music sharing first"))
+                else if(action.startsWith("save:") && (session?.packageName!="com.spotify.music" ||
+                    action!="save:"+id)) reply.set(Reply("Start Spotify or retry after the track change"))
+                else SpotifyQueue.library(applicationContext,action,
+                    metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
+                    metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(),
+                    { socket===link && link.isConnected && (!action.startsWith("save:") || id==currentId.get()) },
+                    { reply.set(it) })
+            }
             if (destination.length in 1..240) handler.post { if (socket === link) offer(destination) }
             saved = false
             if (report != null) { saveReport(report); saved = true }
@@ -305,8 +332,9 @@ class LinkService : Service(), LocationListener {
                 CivicWire.NONE -> Unit
                 else -> error("Unsupported command")
             }
-            Thread.sleep(400)
+            Thread.sleep(if (bands.isEmpty()) 400L else 155L)
         }
+        } finally { spectrum.stop() }
     }
 
     override fun onDestroy() {

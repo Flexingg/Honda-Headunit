@@ -179,6 +179,10 @@ class PhoneActivity : Activity() {
         option("motion","Acceleration and G-force") {}.text = "Requires trip recording and a mounted phone with linear acceleration. Measures phone motion."
         option("park","Remember parking") {}.text = "Requires GPS speed. Save a possible parking pin on this phone when the link ends after a stop."
         sharing.line("Notification access is broad. The companion uses it for music and directions from the selected app, which can include addresses. Messages and GPS coordinates stay off the Honda.",14,soft,18)
+        option("fft","Playback visualizer") {
+            requestPermissions(arrayOf(RECORD_AUDIO),9)
+        }.text="Android requires audio permission for the output mix. Only band levels go to the Honda. No microphone input or stored audio."
+        option("assistant","Allow Honda assistant shortcut") {}.text="Opens your phone assistant, or shows a notification if Companion is in the background."
         val music = option("music","Music · Spotify first") { access() }
         val maps = option("maps","Navigation directions") { access() }
         sharing.action("Review notification access") { access() }
@@ -315,8 +319,8 @@ class PhoneActivity : Activity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
-    override fun onResume() { super.onResume(); refresh.run() }
-    override fun onPause() { status.removeCallbacks(refresh); super.onPause() }
+    override fun onResume() { super.onResume(); VoiceActivity.foreground=this; refresh.run() }
+    override fun onPause() { VoiceActivity.foreground=null; status.removeCallbacks(refresh); super.onPause() }
 
     private fun connect() {
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
