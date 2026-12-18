@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.civic.discovery"
         minSdk = 17
-        targetSdk = 22
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }
