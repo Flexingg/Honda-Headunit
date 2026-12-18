@@ -83,6 +83,21 @@ class PhoneActivity : Activity() {
         },-1,dp(132))
         val start = hero.action("Connect to paired Honda",true) { connect() }
         val stop = hero.action("Stop sharing") { stopService(Intent(this,LinkService::class.java)) }
+        val request = body.card(0xff104553.toInt())
+        request.line("FROM HONDA",12,ice,bold=true)
+        val address = request.line("",19,Color.WHITE,8,true)
+        fun dismiss() {
+            LinkService.pending = null
+            getSystemService(NotificationManager::class.java)?.cancel(27)
+            request.visibility = View.GONE
+        }
+        val accept = request.action("Open destination",true) {
+            LinkService.pending?.takeIf { it == address.text.toString() }?.let {
+                Routes.navigate(this,it)
+                dismiss()
+            }
+        }
+        request.action("Dismiss") { dismiss() }
         val audio = body.card()
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         audio.add(row)
@@ -101,9 +116,32 @@ class PhoneActivity : Activity() {
         val progress = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
         audio.add(progress,12)
         val nav = body.card()
-        nav.line("GOOGLE MAPS",12,ice,bold=true)
+        val provider = nav.line("NAVIGATION",12,ice,bold=true)
         val turn = nav.line("",20,Color.WHITE,6,true)
         val street = nav.line("",15,soft,3)
+        val travel = body.card()
+        travel.line("Drive",21,bold=true)
+        val current = travel.line("",16,ice,8,true)
+        val weather = travel.line("",15,soft,6)
+        val routeApp = travel.action("Navigation app") { Routes.choose(this) }
+        travel.action("Find a destination") { Routes.destination(this,false) }
+        travel.action("Check destination weather") { Routes.destination(this,true) }
+        val removeWeather = travel.action("Clear weather") { Routes.clear(this) }
+        val pin = travel.line("",14,soft,10)
+        val find = travel.action("Show parking pin") {
+            prefs.getString("pin",null)?.let { Routes.navigate(this,it,true) }
+        }
+        val removePin = travel.action("Forget parking pin") {
+            prefs.edit().remove("pin").remove("pinWhen").apply()
+        }
+        travel.action("Trip history") {
+            val history = prefs.getString("history","").orEmpty()
+            AlertDialog.Builder(this).setTitle("Recent drives")
+                .setMessage(history.ifEmpty { "After a drive ends, summaries of 50 m or longer appear here." })
+                .setPositiveButton("Close",null).setNegativeButton("Clear history") { _,_ ->
+                    prefs.edit().remove("history").apply()
+                }.show()
+        }
         val sharing = body.card()
         sharing.line("Sharing",21,bold=true)
         sharing.line("Battery level is shared when connected. Reconnect after enabling an option. Turning one off stops sharing.",14,soft,6)
@@ -115,7 +153,7 @@ class PhoneActivity : Activity() {
                 setPadding(0,dp(9),0,dp(5))
                 minimumHeight = dp(48)
                 switchPadding = dp(8)
-                isChecked = prefs.getBoolean(key,false)
+                isChecked = prefs.getBoolean(key,key=="retry")
                 thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(ice,soft))
                 trackTintList = ColorStateList.valueOf(0xff35516c.toInt())
                 setOnCheckedChangeListener { _,on ->
@@ -132,9 +170,13 @@ class PhoneActivity : Activity() {
         val gps = option("gps","GPS speed") {
             requestPermissions(arrayOf(ACCESS_COARSE_LOCATION,ACCESS_FINE_LOCATION),2)
         }
-        sharing.line("Notification access is broad. The companion uses it for music and Maps directions, which can include addresses. Messages and GPS coordinates are never sent.",14,soft,18)
+        option("retry","Reconnect after a drop") {}.text = "Retry the chosen Honda up to six times per interruption."
+        option("record","Record trips") {}.text = "Requires GPS speed. Keeps 20 summaries locally and shares live distance and time with the Honda."
+        option("motion","Acceleration and G-force") {}.text = "Requires trip recording and a mounted phone with linear acceleration. Measures phone motion."
+        option("park","Remember parking") {}.text = "Requires GPS speed. Save a possible parking pin on this phone when the link ends after a stop."
+        sharing.line("Notification access is broad. The companion uses it for music and directions from the selected app, which can include addresses. Messages and GPS coordinates stay off the Honda.",14,soft,18)
         val music = option("music","Music · Spotify first") { access() }
-        val maps = option("maps","Google Maps directions") { access() }
+        val maps = option("maps","Navigation directions") { access() }
         sharing.action("Review notification access") { access() }
         val account = body.card()
         account.line("Spotify queue",21,bold=true)
@@ -172,12 +214,30 @@ class PhoneActivity : Activity() {
         }
         paintLive = {
             val live = LinkService.preview
+            val chosen = Routes.label(this)
+            provider.text = chosen.uppercase()
+            routeApp.text = "Navigation  ·  "+chosen
+            val receivedAddress = LinkService.pending
+            request.visibility = if (receivedAddress == null) View.GONE else View.VISIBLE
+            address.text = receivedAddress
+            accept.text = "Open in "+chosen
+            current.text = LinkService.tripLine
+            current.visibility = if (current.text.isBlank()) View.GONE else View.VISIBLE
+            weather.text = Routes.weather(this)
+            weather.visibility = if (weather.text.isBlank()) View.GONE else View.VISIBLE
+            removeWeather.visibility = weather.visibility
+            pin.visibility = if (prefs.contains("pin")) View.VISIBLE else View.GONE
+            find.visibility = pin.visibility
+            removePin.visibility = pin.visibility
+            if (pin.visibility == View.VISIBLE) pin.text = "Possible parking spot  ·  "+
+                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(prefs.getLong("pinWhen",0)))
+
             info.text = SpotifyQueue.status(this)
             link.text = if (SpotifyQueue.linked(this)) "Disconnect Spotify" else "Link Spotify" 
-            val connecting = LinkService.status.startsWith("Connecting")
+            val connecting = LinkService.status.startsWith("Connecting") || LinkService.status.startsWith("Reconnecting")
             status.text = when {
                 live != null -> "Connected"
-                connecting -> "Connecting…"
+                connecting -> LinkService.status
                 else -> "My Honda Civic"
             }
             details.text = when {

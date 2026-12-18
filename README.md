@@ -1,5 +1,16 @@
 # Civic Launcher
 
+## Launcher 1.8 and Companion 1.4
+
+Install both APKs together. The additional trip and destination fields change the Bluetooth protocol. The Honda still runs Android 4.2.2. Keep the factory launcher accessible during testing.
+
+- Honda → Maps → Guidance controls the dashboard. Minimal replaces the toolbar with a tappable banner during guidance. Expanded uses the side card. Phone only hides the instructions. To prevent directions from being shared at all, turn off navigation sharing on the phone. Maps → Dashboard layout changes column sizes or moves media to the left.
+- Choose the navigation app in Companion → Drive. Google Maps, OsmAnd, OsmAnd+ and Organic Maps run on your phone. Install your preferred app and download offline regions there before going offline. Use Find a destination, or send Home, Work or a saved place from the Honda and confirm in Companion within two minutes. Search and routing depend on the selected app. Notification sharing reads only ongoing navigation notifications from that provider. Turn symbols use recognized English phrases. Route text, ETA and remaining distance depend on available notification fields. Use the phone for the moving map.
+- Check destination weather searches for a town or postal code at your request. Selecting a result fetches current conditions for that town. The summary expires after one hour. View it under Maps → Trip & destination weather or in expanded guidance. Weather by [Open-Meteo](https://open-meteo.com/), location data by [GeoNames](https://www.geonames.org/).
+- Start sharing manually. Interrupted connections retry the selected device up to six times. Stop sharing cancels retries. GPS and motion collection pause between connections.
+- Enable GPS speed and then optional trip recording, phone acceleration or parking before connecting. Travel over 5 km/h starts a trip. Distance integrates GPS speed, ignoring long gaps. Summaries of at least 50 metres are saved at session end, up to 20 locally. Times include stops. The optional acceleration figure measures phone linear acceleration in all directions, including vibration. Mount the phone securely. Never use it as calibrated instrumentation.
+- Parking remembers a possible spot locally when a connection ends after at least five seconds stopped with a recent fix within 25 m accuracy. A dropped link at a light can give a false pin. Show parking pin opens it in the selected app. Forget parking pin and Clear history remove saved data.
+- Test while parked. Confirm the player and queue still work. Start guidance on the phone, cycle all three dashboard modes and end navigation. Check that the banner disappears. Interrupt the link briefly and check reconnection. Review trips and parking only after parking.
 ## Launcher 1.7 and Companion 1.3
 
 Update both apps together. The new Bluetooth frame adds an on-demand queue to the full-screen player. The car uses its original single view in all three modes with speed-responsive rims. Rotation is decorative and stops below 3 km/h or if speed updates expire.

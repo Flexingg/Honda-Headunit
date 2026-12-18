@@ -30,11 +30,12 @@ class SessionAccess : NotificationListenerService() {
 
     // Query only while a trusted peer is connected and guidance sharing is on.
     // Re-reading active state also covers a route started before the connection.
-    fun guidance(): Pair<String, String>? = runCatching {
+    fun guidance(pkg: String): Pair<String, String>? = runCatching {
         val item = activeNotifications.orEmpty().asSequence()
-            .filter { it.packageName == "com.google.android.apps.maps" && it.isOngoing }
+            .filter { it.packageName == pkg && pkg in Routes.apps && it.isOngoing }
             .filter { it.notification.category == Notification.CATEGORY_NAVIGATION ||
-                it.notification.channelId.orEmpty().contains("navigation", ignoreCase = true) }
+                it.notification.channelId.orEmpty().contains("navigation", ignoreCase = true) ||
+                it.notification.channelId.orEmpty().contains("guidance", ignoreCase = true) }
             .maxByOrNull { it.postTime } ?: return null
         val extras = item.notification.extras
         fun field(key: String) = extras.getCharSequence(key)?.toString()?.trim()?.take(150).orEmpty()
@@ -51,26 +52,88 @@ class LinkService : Service(), LocationListener {
         val position: Long, val duration: Long, val cover: ByteArray?, val guide: Pair<String,String>?,
         val speed: Float?, val gpsEnabled: Boolean, val mediaEnabled: Boolean, val mapsEnabled: Boolean)
     companion object {
+        @Volatile var tripLine = ""
+        @Volatile var pending: String? = null
         @Volatile var status = "Disconnected"
         @Volatile var preview: Snapshot? = null
             private set
     }
     private val handler = Handler(Looper.getMainLooper())
-    private var socket: BluetoothSocket? = null
+    @Volatile private var socket: BluetoothSocket? = null
     private var gps: LocationManager? = null
     @Volatile private var fix: Location? = null
     private var music = false
     private var maps = false
-    private val timeout = Runnable { stopSelf() }
+    private val timeout = Runnable { runCatching { socket?.close() } }
+    private var destroyed = false
+    private var failures = 0
+    private val journey by lazy { Journey(this) }
+    private val options by lazy { getSharedPreferences("link",MODE_PRIVATE) }
+    private fun dial(device: BluetoothDevice) {
+        if (destroyed) return
+        status = if (failures == 0) "Connecting to Honda…" else "Reconnecting to Honda…"
+        val link = runCatching { device.createRfcommSocketToServiceRecord(CivicWire.id) }.getOrNull()
+        if (link == null) { retry(device); return }
+        socket = link
+        handler.postDelayed(timeout,25000)
+        thread(name="CivicLink") {
+            try { exchange(link) }
+            catch (_: Exception) { /* stale links are closed before retry */ }
+            finally {
+                runCatching { link.close() }
+                handler.post {
+                    if (!destroyed && socket === link) {
+                        handler.removeCallbacks(timeout)
+                        socket = null
+                        preview = null
+                        journey.pause()
+                        tripLine = ""
+                        runCatching { gps?.removeUpdates(this) }
+                        fix = null
+                        clearRoute()
+                        retry(device)
+                    }
+                }
+            }
+        }
+    }
+    private fun retry(device: BluetoothDevice) {
+        val delays = longArrayOf(2000,4000,8000,15000,30000,60000)
+        if (!options.getBoolean("retry",true) || failures >= delays.size) {
+            status = "Disconnected • check Honda companion selection"
+            stopSelf()
+            return
+        }
+        val delay = delays[failures++]
+        status = "Reconnecting in "+delay/1000+" s…"
+        handler.postDelayed({ dial(device) },delay)
+    }
+    private fun clearRoute() {
+        pending = null
+        getSystemService(NotificationManager::class.java)?.cancel(27)
+    }
+    private val dismissRoute = Runnable { clearRoute() }
+    private fun offer(address: String) {
+        pending = address
+        handler.removeCallbacks(dismissRoute)
+        handler.postDelayed(dismissRoute,120000)
+        val open = PendingIntent.getActivity(this,27,Intent(this,PhoneActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE)
+        val note = Notification.Builder(this,"link").setSmallIcon(android.R.drawable.ic_dialog_map)
+            .setContentTitle("Destination from Honda").setContentText("Review in Civic Companion while parked")
+            .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(120000).build()
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(27,note) }
+    }
+
 
     override fun onBind(i: Intent?) = null
-    override fun onLocationChanged(location: Location) { fix = location }
+    override fun onLocationChanged(location: Location) { fix = location; journey.sample(location); tripLine = journey.summary }
     override fun onProviderDisabled(provider: String) { fix = null }
     override fun onProviderEnabled(provider: String) {}
     override fun onStatusChanged(provider: String?, value: Int, extras: Bundle?) {}
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (socket != null) return START_NOT_STICKY
+        if (socket != null || failures > 0) return START_NOT_STICKY
         try {
             val prefs = getSharedPreferences("link", MODE_PRIVATE)
             maps = prefs.getBoolean("maps", false)
@@ -92,19 +155,11 @@ class LinkService : Service(), LocationListener {
             } else startForeground(1, note)
             if (shareSpeed) {
                 gps = manager
-                gps?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this)
+
             }
             val address = requireNotNull(intent?.getStringExtra("address"))
             val device = getSystemService(BluetoothManager::class.java)!!.adapter!!.getRemoteDevice(address)
-            val link = device.createRfcommSocketToServiceRecord(CivicWire.id)
-            socket = link
-            status = "Connecting to Honda…"
-            handler.postDelayed(timeout, 25000)
-            thread(name = "CivicLink") {
-                try { exchange(link) }
-                catch (_: Exception) { /* Stop releases the socket and location listener. */ }
-                finally { handler.post { if (socket === link) stopSelf() } }
-            }
+            dial(device)
         } catch (_: Exception) {
             status = "Check Bluetooth and location permissions"
             stopSelf()
@@ -115,7 +170,7 @@ class LinkService : Service(), LocationListener {
     private fun active(): MediaController? = if (!music) null else runCatching {
         val sessions = getSystemService(MediaSessionManager::class.java)!!
             .getActiveSessions(ComponentName(this, SessionAccess::class.java))
-        val available = sessions.filter { it.packageName != "com.google.android.apps.maps" }
+        val available = sessions.filter { it.packageName !in Routes.apps }
         available.firstOrNull { it.packageName == "com.spotify.music" }
             ?: available.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?: available.firstOrNull()
@@ -145,6 +200,12 @@ class LinkService : Service(), LocationListener {
         val input = DataInputStream(link.inputStream)
         val output = DataOutputStream(BufferedOutputStream(link.outputStream))
         check(input.readInt() == CivicWire.HELLO)
+        handler.post {
+            if (socket === link && !destroyed) {
+                journey.resume()
+                runCatching { gps?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this) }
+            }
+        }
         val battery = getSystemService(BatteryManager::class.java)!!
         val receiver = Transfer.Reader()
         val upcoming = SessionQueue(applicationContext)
@@ -153,8 +214,9 @@ class LinkService : Service(), LocationListener {
         var lastKey: List<Any?> = emptyList()
         var generation = 0
         var lastCover: ByteArray? = null
-        while (link.isConnected) {
-            val guide = if (maps) SessionAccess.listener?.guidance() else null
+        while (link.isConnected && socket === link) {
+            val provider = Routes.selected(this)
+            val guide = if (maps) SessionAccess.listener?.guidance(provider) else null
             val session = active()
             val metadata = session?.metadata
             val state = session?.playbackState
@@ -189,17 +251,25 @@ class LinkService : Service(), LocationListener {
             val queue = upcoming.snapshot(showQueue,session,generation,metadata)
             output.writeBoolean(queue != null)
             queue?.write(output)
+            DriveInfo(journey.summary,Routes.weather(this),if (guide == null) "" else Routes.apps[provider].orEmpty()).write(output)
             output.flush()
             val command = input.readUnsignedByte()
             val target = input.readInt()
             val seek = input.readLong()
             val report = receiver.read(input)
             showQueue = input.readBoolean()
+            val destination = input.readUTF()
+            if (destination.length in 1..240) handler.post { if (socket === link) offer(destination) }
             saved = false
             if (report != null) { saveReport(report); saved = true }
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout, 8000)
-            status = "Connected • " + (if (speed == null) "No GPS speed" else "GPS ready") +
+            handler.post {
+                if (socket === link) {
+                    failures = 0
+                    handler.removeCallbacks(timeout)
+                    handler.postDelayed(timeout,8000)
+                }
+            }
+            val connection = "Connected • " + (if (speed == null) "No GPS speed" else "GPS ready") +
                 (if (session == null) " • No media session" else " • Media ready") +
                 when {
                     !maps -> ""
@@ -211,7 +281,7 @@ class LinkService : Service(), LocationListener {
             val snap = Snapshot(session?.let { metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().take(100) },
                 metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.take(100),playing,
                 position,duration,lastCover,guide,speed,gps != null,music,maps)
-            handler.post { if (socket === link) preview = snap }
+            handler.post { if (socket === link) { status = connection; preview = snap } }
             val controls = session?.transportControls
             when (command) {
                 CivicWire.SEEK -> if (target == generation && canSeek && seek in 0L..duration) controls?.seekTo(seek)
@@ -226,8 +296,12 @@ class LinkService : Service(), LocationListener {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(timeout)
-        if (socket != null) status = "Disconnected • check Honda companion selection"
+        destroyed = true
+        handler.removeCallbacksAndMessages(null)
+        journey.finish()
+        tripLine = ""
+        clearRoute()
+        if (!status.startsWith("Check")) status = "Disconnected"
         runCatching { socket?.close() }
         socket = null
         preview = null

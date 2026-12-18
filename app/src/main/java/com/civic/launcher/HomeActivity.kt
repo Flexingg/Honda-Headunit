@@ -3,6 +3,8 @@ package com.civic.launcher
 import com.civic.shared.Dashboard
 import com.civic.shared.DashboardState
 import com.civic.shared.Panel
+import com.civic.shared.NavMode
+import com.civic.shared.Maneuver
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -26,6 +28,13 @@ import java.util.Locale
 class HomeActivity : Activity() {
     private lateinit var navTitle: TextView
     private lateinit var navDetail: TextView
+    private val options by lazy { getSharedPreferences("dashboard",0) }
+    private val navMode get() = NavMode.values().getOrNull(options.getInt("nav",0)) ?: NavMode.MINIMAL
+    private lateinit var banner: View
+    private lateinit var instruction: TextView
+    private lateinit var secondary: TextView
+    private lateinit var arrow: TextView
+    private lateinit var bannerClock: TextView
     private val dashboard = DashboardState()
     private var rendered: Dashboard? = null
     private val expirePause = Runnable { renderLayout() }
@@ -69,7 +78,8 @@ class HomeActivity : Activity() {
         carLine.setTextColor(0xFFBCD0E5.toInt())
         carLine.text = data.detail
         rpmBar.visibility = View.GONE
-        rpm.text = "Course   ${data.heading}       Altitude   ${data.altitude}"
+        val trip = CompanionLink.drive.trip
+        rpm.text = if (options.getBoolean("trip",true) && trip.isNotEmpty()) trip else "Course   ${data.heading}       Altitude   ${data.altitude}"
     }
 
     private val tick = object : BroadcastReceiver() {
@@ -184,11 +194,12 @@ class HomeActivity : Activity() {
         if (layout == rendered) return
         rendered = layout
         val full = layout.full
-        top.visible(!full)
+        top.visible(!full && !layout.banner)
+        banner.visible(layout.banner)
         focusBar.visible(full)
         focusTitle.text = when (layout.focus) {
             Panel.CAR -> "Vehicle"
-            Panel.MAPS -> "Google Maps   /   Guidance"
+            Panel.MAPS -> "Route guidance"
             Panel.MUSIC -> "Now playing"
             null -> ""
         }
@@ -223,14 +234,47 @@ class HomeActivity : Activity() {
         if (!largePlayer) queueDialog?.dismiss()
     }
 
+    private fun navOptions() {
+        AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Show guidance on Honda")
+            .setSingleChoiceItems(NavMode.values().map { it.label }.toTypedArray(),navMode.ordinal) { dialog,i ->
+                options.edit().putInt("nav",i).apply()
+                dialog.dismiss()
+                showGuide()
+            }.show()
+    }
+
+    private fun layoutOptions() {
+        val choices = arrayOf("Balanced","Larger car","Larger music & maps","Media on the left")
+        AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Dashboard layout")
+            .setSingleChoiceItems(choices,options.getInt("layout",0)) { dialog,i ->
+                options.edit().putInt("layout",i).apply()
+                dialog.dismiss()
+                recreate()
+            }.show()
+    }
+
+    private fun driveInfo() {
+        val d = CompanionLink.drive
+        AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Phone trip & weather")
+            .setMessage(d.trip.ifBlank { "Enable trip recording and GPS in Companion." } + "\n\n" +
+                d.weather.ifBlank { "Choose a destination town in Companion." })
+            .setPositiveButton("Close",null).show()
+    }
+
     private fun navigationMenu() {
         AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
             .setTitle("Navigation")
-            .setItems(arrayOf("Open maps app", "Home", "Work", "Saved places")) { _, i ->
+            .setItems(arrayOf("Guidance   /   "+navMode.label, "Dashboard layout", "Trip & destination weather",
+                if (options.getBoolean("trip",true)) "Show course and altitude" else "Show phone trip in car panel",
+                "Open maps app on Honda", "Home", "Work", "Saved places")) { _, i ->
                 when (i) {
-                    0 -> openMaps()
-                    1 -> navigate(Prefs.home(this))
-                    2 -> navigate(Prefs.work(this))
+                    0 -> navOptions()
+                    1 -> layoutOptions()
+                    2 -> driveInfo()
+                    3 -> options.edit().putBoolean("trip",!options.getBoolean("trip",true)).apply()
+                    4 -> openMaps()
+                    5 -> navigate(Prefs.home(this))
+                    6 -> navigate(Prefs.work(this))
                     else -> showPlaces()
                 }
             }.show()
@@ -242,20 +286,30 @@ class HomeActivity : Activity() {
         val now = Date()
         clock.text = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
         focusClock.text = clock.text
+        bannerClock.text = clock.text
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
     }
 
     private fun showGuide() {
         val guide = CompanionLink.guidance
-        navTitle.text = guide?.first ?: "NAVIGATION   /   Maps"
+        val primary = guide?.first.orEmpty()
+        val detail = guide?.second.orEmpty()
+        val icon = Maneuver.icon(primary+" "+detail)
+        arrow.visible(icon.isNotEmpty())
+        arrow.text = icon
+        instruction.text = primary
+        secondary.text = detail
+        secondary.visible(detail.isNotBlank())
+        navTitle.text = if (icon.isEmpty()) primary else "$icon  $primary"
         navDetail.text = guide?.second.orEmpty()
         navDetail.visibility = if (guide?.second.isNullOrBlank()) View.GONE else View.VISIBLE
         val changed = guideHeading.text.toString() != guide?.first.orEmpty()
         guideHeading.text = guide?.first.orEmpty()
-        guideBody.text = guide?.second.orEmpty()
-        guideBody.visible(!guide?.second.isNullOrBlank())
+        guideBody.text = listOf(detail,CompanionLink.drive.source,CompanionLink.drive.weather)
+            .filter { it.isNotBlank() }.joinToString("\n\n")
+        guideBody.visible(guideBody.text.isNotBlank())
         if (changed) fullGuide.scrollTo(0, 0)
-        dashboard.guidance(!guide?.first.isNullOrBlank())
+        dashboard.guidance(!guide?.first.isNullOrBlank(),navMode)
         renderLayout()
     }
 
@@ -421,6 +475,18 @@ class HomeActivity : Activity() {
             key("Settings", 1.4f) { startActivity(Intent(this, SettingsActivity::class.java)) }
         ).band(50)
 
+        arrow = label("",35,blue).apply { gravity = Gravity.CENTER }
+        instruction = label("",21)
+        secondary = label("",16,muted)
+        bannerClock = label("",21).apply { gravity = Gravity.CENTER }
+        banner = row(arrow.weight(.65f),col(instruction,secondary,gravity=Gravity.CENTER_VERTICAL).weight(6f),
+            bannerClock.weight(1f)).apply {
+            background = mode.surface(0xff0c2138.toInt(),px(1))
+            setPadding(px(10),0,px(6),0)
+            setOnClickListener { focus(Panel.MAPS) }
+        }.band(50)
+        banner.visible(false)
+
         val badge = label(mode.badge, 19, blue).apply {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             if (mode != DisplayMode.PORSCHE) paint.textSkewX = -0.18f
@@ -479,7 +545,10 @@ class HomeActivity : Activity() {
         middleGap = View(this).band(6)
         side = col(maps.weight(1f, false), middleGap, music.weight(1.5f, false))
         sideGap = View(this).apply { layoutParams = LinearLayout.LayoutParams(px(6), -1) }
-        val center = row(cluster.weight(1.32f), sideGap, side.weight(1f)).weight(1f, false)
+        val layout = options.getInt("layout",0)
+        cluster.weight(when (layout) { 1 -> 1.55f; 2 -> .92f; else -> 1.32f })
+        side.weight(1f)
+        val center = (if (layout == 3) row(side,sideGap,cluster) else row(cluster,sideGap,side)).weight(1f,false)
         bottomGap = View(this).band(6)
         shortcuts = row(
             key("Drive HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
@@ -496,7 +565,7 @@ class HomeActivity : Activity() {
             band(56)
             visibility = View.GONE
         }
-        return col(top, focusBar, View(this).band(6), center, bottomGap, shortcuts, dock).apply {
+        return col(top, banner, focusBar, View(this).band(6), center, bottomGap, shortcuts, dock).apply {
             setPadding(px(10), px(8), px(10), px(8))
             setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xBF030810.toInt())
         }
@@ -538,6 +607,15 @@ class HomeActivity : Activity() {
             Toast.makeText(this, "Set this address in Settings", Toast.LENGTH_SHORT).show()
             startActivity(Intent(this, SettingsActivity::class.java)); return
         }
+        if (CompanionLink.status == "Phone connected") {
+            AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Open destination")
+                .setMessage(addr).setPositiveButton("Send to phone") { _,_ ->
+                    Toast.makeText(this,if (CompanionLink.route(addr)) "Confirm in Civic Companion" else "Unable to send",Toast.LENGTH_LONG).show()
+                }.setNegativeButton("On Honda") { _,_ -> localRoute(addr) }.show()
+        } else localRoute(addr)
+    }
+
+    private fun localRoute(addr: String) {
         launchUri("google.navigation:q=" + Uri.encode(addr)) ?: launchUri("geo:0,0?q=" + Uri.encode(addr))
     }
 

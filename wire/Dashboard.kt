@@ -2,7 +2,7 @@ package com.civic.shared
 
 enum class Panel { CAR, MAPS, MUSIC }
 
-data class Dashboard(val focus: Panel?, val maps: Boolean, val music: Boolean) {
+data class Dashboard(val focus: Panel?, val maps: Boolean, val music: Boolean, val banner: Boolean = false) {
     val car get() = focus == null || focus == Panel.CAR
     val side get() = maps || music
     val stacked get() = maps && music
@@ -15,6 +15,7 @@ class DashboardState {
     private var playing = false
     private var hasSession = false
     private var maps = false
+    private var mode = NavMode.EXPANDED
     private var pausedUntil = 0L
 
     fun playback(active: Boolean, available: Boolean, now: Long) {
@@ -25,8 +26,9 @@ class DashboardState {
         if (!hasSession && focus == Panel.MUSIC) focus = null
     }
 
-    fun guidance(active: Boolean) {
-        maps = active
+    fun guidance(active: Boolean, style: NavMode = NavMode.EXPANDED) {
+        mode = style
+        maps = active && style != NavMode.PHONE
         if (!maps && focus == Panel.MAPS) focus = null
     }
 
@@ -40,6 +42,7 @@ class DashboardState {
 
     fun remaining(now: Long) = (pausedUntil - now).coerceAtLeast(0L)
     fun layout(now: Long) = Dashboard(focus,
-        maps && (focus == null || focus == Panel.MAPS),
-        focus == Panel.MUSIC || (focus == null && (playing || remaining(now) > 0)))
+        maps && ((focus == null && mode == NavMode.EXPANDED) || focus == Panel.MAPS),
+        focus == Panel.MUSIC || (focus == null && (playing || remaining(now) > 0)),
+        maps && focus == null && mode == NavMode.MINIMAL)
 }

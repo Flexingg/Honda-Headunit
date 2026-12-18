@@ -26,6 +26,13 @@ object CompanionLink {
         private set
     var track: MediaBridge.Track? = null
         private set
+    var drive = DriveInfo()
+        private set
+    private val destination = AtomicReference("")
+    fun route(address: String): Boolean {
+        if (status != "Phone connected" || address.length !in 1..240) return false
+        return destination.compareAndSet("",address)
+    }
     var guidance: Pair<String, String>? = null
         private set
     @Volatile var onQueue: ((UpNext) -> Unit)? = null
@@ -99,6 +106,8 @@ object CompanionLink {
         seek.set(null)
         if (transfer.getAndSet(null) != null) ReportLink.status = "Transfer interrupted • resend"
         track = null
+        destination.set("")
+        drive = DriveInfo()
         guidance = null
         onGuidance?.invoke()
         MediaBridge.listener?.invoke(MediaBridge.last)
@@ -177,6 +186,7 @@ object CompanionLink {
                     val cover = album
                     val confirmed = input.readBoolean()
                     val queue = if (input.readBoolean()) UpNext.read(input) else null
+                    val info = DriveInfo.read(input)
                     val requested = seek.getAndSet(null)
                     output.writeByte(if (requested != null) CivicWire.SEEK else command.getAndSet(0))
                     output.writeInt(requested?.first ?: 0)
@@ -187,6 +197,7 @@ object CompanionLink {
                     }
                     if (packet == null || packet.complete) output.writeInt(0) else packet.write(output)
                     output.writeBoolean(onQueue != null)
+                    output.writeUTF(destination.getAndSet(""))
                     output.flush()
                     ui.removeCallbacks(timeout)
                     ui.postDelayed(timeout, 5000)
@@ -194,7 +205,8 @@ object CompanionLink {
                         if (queue != null) onQueue?.invoke(queue)
                         status = "Phone connected"
                         battery = level
-                        if (guide != guidance) {
+                        if (guide != guidance || drive != info) {
+                            drive = info
                             guidance = guide
                             onGuidance?.invoke()
                         }
