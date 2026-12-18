@@ -22,6 +22,9 @@ import java.util.Date
 import java.util.Locale
 
 class HomeActivity : Activity() {
+    private lateinit var navTitle: TextView
+    private lateinit var navDetail: TextView
+    private lateinit var shortcutsRow: View
     private lateinit var clock: TextView
     private lateinit var date: TextView
     private lateinit var title: TextView
@@ -39,6 +42,17 @@ class HomeActivity : Activity() {
     private var lastPinnedKey = ""
     private val content by lazy { build() }
 
+    private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
+    private fun showNative() {
+        val data = nativeData
+        speed.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
+        obdState.text = data.source
+        carLine.setTextColor(0xFFBCD0E5.toInt())
+        carLine.text = data.detail
+        rpmBar.visibility = View.GONE
+        rpm.text = "Course   ${data.heading}       Altitude   ${data.altitude}"
+    }
+
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
             updateClock()
@@ -47,6 +61,7 @@ class HomeActivity : Activity() {
         }
     }
     private val carListener: (CarData) -> Unit = listener@ { d ->
+        rpmBar.visibility = View.VISIBLE
         obdState.text = d.state
         val connected = d.state == "OBD connected" || d.state == "OBD Simulator"
         val revs = if (connected) d.rpm else Float.NaN
@@ -73,7 +88,7 @@ class HomeActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         MediaBridge.register(this)
-        startService(Intent(this, ObdService::class.java))
+        if (!NativeData.enabled(this)) startService(Intent(this, ObdService::class.java))
         nightScrim = glassScreen(content)
     }
 
@@ -102,11 +117,19 @@ class HomeActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
-        MediaBridge.listener = ::showTrack; showTrack(MediaBridge.last)
-        CarBus.add(carListener)
+        CompanionLink.onGuidance = ::showGuide
+        showGuide()
+        MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
+        if (NativeData.enabled(this)) nativeData.start()
+        else {
+            CompanionLink.start(this)
+            CarBus.add(carListener)
+        }
     }
 
     override fun onPause() {
+        CompanionLink.onGuidance = null
+        nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
     }
@@ -119,9 +142,17 @@ class HomeActivity : Activity() {
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
     }
 
+    private fun showGuide() {
+        val guide = CompanionLink.guidance
+        navTitle.text = guide?.first ?: "NAVIGATION   /   Maps"
+        navDetail.text = guide?.second.orEmpty()
+        navDetail.visibility = if (guide?.second.isNullOrBlank()) View.GONE else View.VISIBLE
+        shortcutsRow.visibility = if (guide == null) View.VISIBLE else View.GONE
+    }
+
     private fun showTrack(t: MediaBridge.Track) {
         title.text = t.title; artist.text = t.artist
-        playBtn.text = if (t.playing) "Pause" else "Play"
+        playBtn.text = if (t.playing) "Pause" else "Play / II"
     }
 
     private fun adjustVolume(dir: Int) {
@@ -256,20 +287,36 @@ class HomeActivity : Activity() {
                 carArt.weight(2.1f)).weight(1f, false),
             row(rpm.weight(1f), rpmBar.weight(3f)).band(26),
             carLine.band(36)
-        )) { startActivity(Intent(this, StatsActivity::class.java)) }
+        )) { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) }
         cluster.setOnLongClickListener {
             startActivity(Intent(this, HudActivity::class.java))
             true
         }
 
-        val maps = panel(col(
-            label("NAVIGATION   /   Maps", 18, blue).weight(1f, false),
-            row(
+        navTitle = label("", 19, blue).apply {
+            setSingleLine(false)
+            maxLines = 2
+        }
+        navDetail = label("", 15, muted).apply {
+            setSingleLine(false)
+            maxLines = 2
+        }
+        shortcutsRow = row(
                 key("Home") { navigate(Prefs.home(this)) },
                 key("Work") { navigate(Prefs.work(this)) },
                 key("Places") { showPlaces() }
             ).band(48)
-        )) { openMaps() }
+        val maps = panel(col(
+            col(navTitle, navDetail, gravity = Gravity.CENTER_VERTICAL).weight(1f, false),
+            shortcutsRow
+        )) {
+            val guide = CompanionLink.guidance
+            if (guide == null) openMaps()
+            else AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+                .setTitle("Google Maps • phone")
+                .setMessage(guide.first + "\n" + guide.second)
+                .setPositiveButton("Close", null).show()
+        }
 
         title = label("", 20)
         artist = label("", 15, muted)
@@ -286,8 +333,8 @@ class HomeActivity : Activity() {
         }, side.weight(1f)).weight(1f, false)
         val shortcuts = row(
             key("DRIVE HUD", primary = true) { startActivity(Intent(this, HudActivity::class.java)) },
-            key("Car stats") { startActivity(Intent(this, StatsActivity::class.java)) },
-            key("Phone") { launchUri("tel:") },
+            key("Car stats") { if (NativeData.enabled(this)) NativeData.show(this) else startActivity(Intent(this, StatsActivity::class.java)) },
+            key("Phone & audio") { PhoneLinks.show(this) },
             key("Apps") { startActivity(Intent(this, AppsActivity::class.java)) }
         ).band(56)
         dock = row(gravity = Gravity.CENTER).apply {

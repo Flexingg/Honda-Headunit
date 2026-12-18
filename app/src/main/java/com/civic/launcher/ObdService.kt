@@ -18,6 +18,10 @@ import kotlin.math.sin
 /** Live values, all metric internally (except boostPsi). NaN = unknown. */
 data class CarData(
     val state: String = "OBD offline",
+    val protocol: String = "",
+    val mapKpa: Float = Float.NaN,
+    val baroKpa: Float = Float.NaN,
+    val mafGs: Float = Float.NaN,
     val speedKmh: Float = Float.NaN,
     val rpm: Float = Float.NaN,
     val coolantC: Float = Float.NaN,
@@ -158,7 +162,7 @@ object CarBus {
  */
 class ObdService : Service() {
     @Volatile private var running = true
-    private var socket: BluetoothSocket? = null
+    @Volatile private var socket: BluetoothSocket? = null
 
     // Trip accumulators (in-memory for current drive session)
     private var tripStartMs = 0L
@@ -176,7 +180,20 @@ class ObdService : Service() {
         Thread({ loop() }, "obd").apply { priority = Thread.MIN_PRIORITY; start() }
     }
 
-    override fun onDestroy() { running = false; runCatching { socket?.close() } }
+    override fun onDestroy() {
+        running = false
+        runCatching { socket?.close() }
+        CarBus.clearDtcsFlag.set(false)
+        CarBus.readDtcsFlag.set(false)
+        CarBus.post(CarData())
+        super.onDestroy()
+    }
+
+    // A stopped connection must never overwrite the next session.
+    private val ui = Handler(Looper.getMainLooper())
+    private fun publish(d: CarData) {
+        ui.post { if (running) CarBus.post(d) }
+    }
 
     private fun resetTripAccumulators() {
         val now = SystemClock.uptimeMillis()
@@ -193,8 +210,12 @@ class ObdService : Service() {
                 runSimulator()
                 continue
             }
+            if (Prefs.obdPaused(this)) {
+                publish(CarData(state = "Paused for Torque"))
+                return
+            }
             try { session() } catch (t: Throwable) {
-                CarBus.post(CarBus.data.copy(state = "OBD: ${t.message ?: "disconnected"}"))
+                publish(CarData(state = "OBD: ${t.message ?: "disconnected"}"))
             }
             runCatching { socket?.close() }
             sleepQuiet(5000)
@@ -208,15 +229,18 @@ class ObdService : Service() {
         val dev = (if (mac != null) bt.getRemoteDevice(mac) else
             bt.bondedDevices.firstOrNull { (it.name ?: "").contains("OBD", true) || (it.name ?: "").contains("ELM", true) })
             ?: throw Exception("pair an adapter in Settings")
-        CarBus.post(CarBus.data.copy(state = "Connecting ${dev.name}…"))
+        publish(CarData(state = "Connecting ${dev.name}…"))
         bt.cancelDiscovery()
         val s = dev.createInsecureRfcommSocketToServiceRecord(SPP)
-        socket = s; s.connect()
+        socket = s
+        if (!running) { s.close(); return }
+        s.connect()
+        publish(CarData(state = "Checking adapter…"))
         val inp = s.inputStream; val out = s.outputStream
         listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0").forEach { cmd(inp, out, it) }
-        cmd(inp, out, "0100") // wakes protocol auto-detect
-        var baroKpa = pid(inp, out, "0133") { it[0].toFloat() } ?: 101.325f
-        var d = CarBus.data.copy(state = "OBD connected")
+        cmd(inp, out, "0100") // allow protocol auto-detection
+        val protocol = cmd(inp, out, "ATDP").take(48)
+        var d = CarData(state = "Adapter only", protocol = protocol)
         var tick = 0
         lastSampleMs = SystemClock.uptimeMillis()
 
@@ -238,29 +262,33 @@ class ObdService : Service() {
                 d = d.copy(dtcs = codes, dtcMessage = msg)
             }
 
-            val spd = pid(inp, out, "010D") { it[0].toFloat() } ?: d.speedKmh
-            val rpm = pid(inp, out, "010C") { (it[0] * 256 + it[1]) / 4f } ?: d.rpm
-            val thr = pid(inp, out, "0111") { it[0] * 100f / 255f } ?: d.throttle
+            val spd = pid(inp, out, "010D") { it[0].toFloat() } ?: Float.NaN
+            val rpm = pid(inp, out, "010C") { (it[0] * 256 + it[1]) / 4f } ?: Float.NaN
+            val thr = pid(inp, out, "0111") { it[0] * 100f / 255f } ?: Float.NaN
             val mapKpa = pid(inp, out, "010B") { it[0].toFloat() }
-            val boost = if (mapKpa != null) (mapKpa - baroKpa) * 0.145038f else d.boostPsi
             val mafGs = pid(inp, out, "0110") { (it[0] * 256 + it[1]) / 100f }
 
-            d = d.copy(speedKmh = spd, rpm = rpm, throttle = thr, boostPsi = boost)
+            d = d.copy(speedKmh = spd, rpm = rpm, throttle = thr,
+                mapKpa = mapKpa ?: Float.NaN, mafGs = mafGs ?: Float.NaN)
 
             if (tick % 10 == 0) {
                 val newBaro = pid(inp, out, "0133") { it[0].toFloat() }
-                if (newBaro != null && newBaro in 60f..110f) baroKpa = newBaro
                 d = d.copy(
-                    coolantC = pid(inp, out, "0105") { it[0] - 40f } ?: d.coolantC,
-                    intakeC = pid(inp, out, "010F") { it[0] - 40f } ?: d.intakeC,
-                    load = pid(inp, out, "0104") { it[0] * 100f / 255f } ?: d.load,
-                    fuel = pid(inp, out, "012F") { it[0] * 100f / 255f } ?: d.fuel,
-                    volts = cmd(inp, out, "ATRV").replace("V", "").trim().toFloatOrNull() ?: d.volts
+                    baroKpa = newBaro?.takeIf { it in 60f..110f } ?: Float.NaN,
+                    coolantC = pid(inp, out, "0105") { it[0] - 40f } ?: Float.NaN,
+                    intakeC = pid(inp, out, "010F") { it[0] - 40f } ?: Float.NaN,
+                    load = pid(inp, out, "0104") { it[0] * 100f / 255f } ?: Float.NaN,
+                    fuel = pid(inp, out, "012F") { it[0] * 100f / 255f } ?: Float.NaN,
+                    volts = cmd(inp, out, "ATRV").replace("V", "").trim().toFloatOrNull() ?: Float.NaN
                 )
             }
 
+            val valid = listOf(spd, rpm, thr, d.mapKpa, d.mafGs, d.coolantC, d.intakeC,
+                d.load, d.fuel, d.baroKpa).any { !it.isNaN() }
+            d = d.copy(state = if (valid) "OBD connected" else "Adapter only",
+                boostPsi = (d.mapKpa - d.baroKpa) * 0.145038f)
             d = updateTripAndAlerts(d, mafGs)
-            CarBus.post(d)
+            publish(d)
             tick++
             sleepQuiet(150)
         }
@@ -268,7 +296,7 @@ class ObdService : Service() {
 
     /** Realistic synthetic drive cycle so gauges, HUD, trip computer, and DTC UI work off-car. */
     private fun runSimulator() {
-        var d = CarBus.data.copy(state = "OBD Simulator")
+        var d = CarData(state = "OBD Simulator")
         var t = 0.0
         var simFuel = 68f
         lastSampleMs = SystemClock.uptimeMillis()
@@ -337,7 +365,7 @@ class ObdService : Service() {
                 volts = volts
             )
             d = updateTripAndAlerts(d, mafGs)
-            CarBus.post(d)
+            publish(d)
             t += 0.2
             sleepQuiet(200)
         }
@@ -391,21 +419,19 @@ class ObdService : Service() {
     }
 
     private inline fun pid(i: InputStream, o: OutputStream, c: String, f: (IntArray) -> Float): Float? {
-        val r = cmd(i, o, c).replace(" ", "")
-        val head = "4" + c.substring(1)
-        val idx = r.indexOf(head); if (idx < 0) return null
-        val hex = r.substring(idx + 4)
-        val bytes = IntArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toIntOrNull(16) ?: 0 }
-        return if (bytes.isEmpty()) null else runCatching { f(bytes) }.getOrNull()
+        val size = if (c == "010C" || c == "0110") 2 else 1
+        val bytes = ObdReport.response(cmd(i, o, c), c, size) ?: return null
+        return f(bytes)
     }
 
     private fun cmd(i: InputStream, o: OutputStream, c: String): String {
+        if (!running) throw InterruptedException()
         o.write((c + "\r").toByteArray()); o.flush()
         val sb = StringBuilder()
-        val deadline = SystemClock.uptimeMillis() + CMD_TIMEOUT_MS
+        val deadline = SystemClock.uptimeMillis() + (if (c == "0100") 12000L else CMD_TIMEOUT_MS)
         while (running) {
+            if (SystemClock.uptimeMillis() > deadline || sb.length > 4096) throw Exception("timeout: $c")
             if (i.available() == 0) {
-                if (SystemClock.uptimeMillis() > deadline) throw Exception("timeout")
                 Thread.sleep(15)
                 continue
             }
@@ -413,7 +439,8 @@ class ObdService : Service() {
             if (b.toChar() == '>') break
             sb.append(b.toChar())
         }
-        return sb.toString().replace("SEARCHING...", "").replace("\r", "").replace("\n", "").trim()
+        val reply = sb.toString().replace("SEARCHING...", "").trim()
+        return if (c.startsWith("01")) reply else reply.replace("\r", "").replace("\n", "")
     }
 
     companion object {

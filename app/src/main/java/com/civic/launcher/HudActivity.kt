@@ -92,10 +92,24 @@ class HudActivity : Activity() {
     private lateinit var tripText: TextView
     private lateinit var clockText: TextView
     private lateinit var alertText: TextView
+    private lateinit var guidance: TextView
     private lateinit var trackText: TextView
     private lateinit var playBtn: TextView
     private lateinit var nightBtn: TextView
     private var nightScrim: View? = null
+
+    private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
+    private fun showNative() {
+        val data = nativeData
+        speedText.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
+        unitText.text = CarBus.speedUnit(this).uppercase(Locale.US)
+        alertText.text = data.source
+        alertText.visibility = View.VISIBLE
+        rpmText.text = data.heading
+        boostText.text = data.altitude
+        coolantText.text = data.light
+        tripText.text = CompanionLink.battery?.let { "$it%" } ?: "—"
+    }
 
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -118,11 +132,12 @@ class HudActivity : Activity() {
                 0xFFFF6B6B.toInt() else 0xFFFFFFFF.toInt()
         )
         tripText.text = "${CarBus.distance(this, d.tripKm)}  ·  ${CarBus.economy(this, d.avgMpg)}"
-        if (d.alerts.isNotEmpty()) {
-            alertText.text = "⚠ " + d.alerts.joinToString(" · ")
+        val source = if (d.state == "OBD Simulator") "SIMULATOR" else if (d.state != "OBD connected") "NO LIVE DATA" else ""
+        if (source.isNotEmpty() || d.alerts.isNotEmpty()) {
+            alertText.text = (listOf(source) + d.alerts).filter { it.isNotEmpty() }.joinToString(" · ")
             alertText.visibility = View.VISIBLE
         } else {
-            alertText.visibility = View.GONE
+            alertText.visibility = View.INVISIBLE
         }
     }
 
@@ -134,7 +149,8 @@ class HudActivity : Activity() {
         clockText = text("--:--", 18f, 0.8f, face = LIGHT)
         alertText = text("", 12f, face = MEDIUM).apply {
             setTextColor(0xFFFFD43B.toInt())
-            visibility = View.GONE
+            gravity = Gravity.CENTER
+            visibility = View.INVISIBLE
         }
         val nightPill = pill(NightMode.glyph(this), 38, 15f) { toggleNightMode() }
         nightBtn = nightPill.getChildAt(0) as TextView
@@ -143,8 +159,7 @@ class HudActivity : Activity() {
             pill("‹", 38, 18f) { finish() },
             text(if (mode == DisplayMode.CIVIC) "DRIVE HUD" else mode.badge,
                 13f, face = MEDIUM).apply { setTextColor(mode.accent) },
-            View(this).weight(1f),
-            alertText,
+            alertText.weight(1f),
             View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(12), 1) },
             clockText,
             View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(8), 1) },
@@ -156,6 +171,9 @@ class HudActivity : Activity() {
                 setMargins(dp(8), dp(6), dp(8), dp(4))
             }
         }
+
+        val native = NativeData.enabled(this)
+        if (native) rpmBar.visibility = View.GONE
 
         // Giant speedometer hero
         speedText = text("--", 104f, face = LIGHT).apply {
@@ -179,10 +197,10 @@ class HudActivity : Activity() {
             }
             return box to v
         }
-        val (rpmBox, rTv) = statRow("ENGINE", "-- RPM"); rpmText = rTv
-        val (boostBox, bTv) = statRow("BOOST / VAC", "-- PSI"); boostText = bTv
-        val (coolBox, cTv) = statRow("COOLANT / VOLTS", "--"); coolantText = cTv
-        val (tripBox, tTv) = statRow("TRIP / ECONOMY", "--"); tripText = tTv
+        val (rpmBox, rTv) = statRow(if (native) "HEAD UNIT / COURSE" else "ENGINE", "-- RPM"); rpmText = rTv
+        val (boostBox, bTv) = statRow(if (native) "HEAD UNIT / ALTITUDE" else "BOOST / VAC", "-- PSI"); boostText = bTv
+        val (coolBox, cTv) = statRow(if (native) "HEAD UNIT / LIGHT" else "COOLANT / VOLTS", "--"); coolantText = cTv
+        val (tripBox, tTv) = statRow(if (native) "PHONE BATTERY" else "TRIP / ECONOMY", "--"); tripText = tTv
         val sideCol = col(rpmBox, boostBox, coolBox, tripBox, gravity = Gravity.CENTER_VERTICAL).weight(1f)
 
         val center = row(speedCol, sideCol, gravity = Gravity.CENTER_VERTICAL).weight(1f, false)
@@ -203,7 +221,15 @@ class HudActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(4) }
         }
 
-        val content = col(topBar, rpmBar, center, mediaStrip).apply {
+        guidance = text("", 18f, face = MEDIUM).apply {
+            setTextColor(mode.accent)
+            gravity = Gravity.CENTER
+            setSingleLine(false)
+            maxLines = 2
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+        }
+        val content = col(topBar, rpmBar, guidance, center, mediaStrip).apply {
             setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xFF05070B.toInt())
             setPadding(dp(10), dp(8), dp(10), dp(10))
         }
@@ -238,11 +264,23 @@ class HudActivity : Activity() {
         }
         registerReceiver(tick, f)
         updateClock()
-        MediaBridge.listener = ::showTrack; showTrack(MediaBridge.last)
-        CarBus.add(carListener)
+        CompanionLink.onGuidance = {
+            val guide = CompanionLink.guidance
+            guidance.text = guide?.let { listOf(it.first, it.second).filter(String::isNotBlank).joinToString("   •   ") }.orEmpty()
+            guidance.visibility = if (guide == null) View.GONE else View.VISIBLE
+        }
+        CompanionLink.onGuidance?.invoke()
+        MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
+        if (NativeData.enabled(this)) nativeData.start()
+        else {
+            CompanionLink.start(this)
+            CarBus.add(carListener)
+        }
     }
 
     override fun onPause() {
+        CompanionLink.onGuidance = null
+        nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }
         MediaBridge.listener = null

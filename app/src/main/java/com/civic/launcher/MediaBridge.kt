@@ -41,7 +41,7 @@ object MediaBridge {
                 else -> last.playing
             }
             last = Track(title, artist, playing)
-            listener?.invoke(last)
+            if (CompanionLink.track == null) listener?.invoke(last)
         }
     }
 
@@ -57,6 +57,7 @@ object MediaBridge {
     fun prev(c: Context) = key(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
     private fun key(c: Context, code: Int) {
+        if (CompanionLink.send(code)) return
         val t = SystemClock.uptimeMillis()
         val down = KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)
         val up = KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0)
@@ -64,9 +65,7 @@ object MediaBridge {
             c.sendOrderedBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, down), null)
             c.sendOrderedBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, up), null)
         }
-        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-            last = last.copy(playing = !last.playing); listener?.invoke(last)
-        }
+        // A factory receiver can ignore the event. Only its status should confirm playback.
     }
 
     private fun dispatchViaAudioService(vararg events: KeyEvent): Boolean = try {

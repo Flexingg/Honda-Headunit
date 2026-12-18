@@ -1,9 +1,28 @@
 # Civic Launcher
+## Civic Companion preview (1.2)
+
+The head unit and phone are separate installs. Build both with `./gradlew assembleDebug`. Install `app-debug.apk` on the parked Honda and `phone-debug.apk` on an Android 8+ phone. Keep the factory launcher accessible. CI debug signing keys may differ across builds.
+
+1. **Car stats** opens a live, read-only head-unit report. Check the GPS provider and Android sensor list before adding the phone. No GPS fix, a missing sensor or denied access is shown as unavailable. Ambient light, air pressure and ambient temperature are Android sensors, not engine readings. No private Honda bus access is assumed.
+2. Pair the devices through Honda HandsFreeLink. In **Phone & audio → Companion**, explicitly select the paired phone. The selected device can reconnect until you turn off the link there. Some factory systems do not expose HandsFreeLink pairings or a usable Bluetooth serial service to Android apps.
+3. On the phone open **Civic Companion**. For the first test leave both optional switches off. Tap **Connect to paired Honda**, grant Nearby devices access, then choose Honda. Both screens should show a connection and Car stats should show phone battery.
+4. Stop sharing before changing options. For GPS fallback enable precise location, then reconnect. For music grant notification access only if comfortable with this broad Android permission. The app queries active media sessions for title, artist, play state and playback controls. Optionally enable Google Maps directions before connecting. Navigation text can include addresses. Only ongoing Google Maps guidance fields are forwarded, without notification history. Start navigation on the phone. The Maps card shows guidance instead of shortcuts and the HUD adds a guidance line. Ending guidance restores the shortcuts. Spotify has priority among active sessions. Select Honda Bluetooth Audio or Android Auto separately for sound.
+5. Check **Drive HUD**, then stop sharing. Phone readings should disappear within a few seconds. The phone service runs during a user-started session and stops on disconnect. No coordinates or paired-device identifiers are transmitted in telemetry. No cloud or internet access is required.
+
+**Settings → Dashboard data** defaults to **Head unit + phone**. GPS speed prioritizes recent head-unit samples, then recent phone samples. Use the factory instruments for driving. Course and altitude are from the head unit only. The prior OBD and simulator preferences remain available under **OBD / simulator**.
+
 
 Blue Civic instrument-cluster home screen for the **2016 Honda Civic Display Audio** (Android 4.2.2, API 17, 800×480).
 
 ## Display modes
 Use **Mode** on Home or **Settings → Display mode** to select Honda Civic, Porsche 918 Spyder or Race. The choice persists across launches. Race uses a black Home and HUD with electric blue details, a widebody Civic and angled RPM segments. Switching back restores the background you selected. All three styles use the same Civic OBD data, units and alert thresholds.
+
+## Phone and vehicle connections
+- Park before setup. Use **Phone & audio** for Android Auto, Bluetooth Audio, pairing help and the dialer. Projection and Bluetooth music stay with Honda. Connect Android Auto by USB, or connect HandsFreeLink and select Bluetooth Audio on Honda Audio. Try the media buttons with a track playing. Honda firmware may keep controls or metadata private.
+- **Choose factory shortcuts** lets you map each source to a launchable activity. Automatic selection requires an unambiguous matching system app. If the unit hides these functions, use the Honda menus.
+- **Settings → Adapter access** pauses the direct reader for Torque. For a direct test, disconnect Torque, select the paired Bluetooth Classic SPP ELM327 under **OBD adapter**, choose Civic launcher for access and disable **OBD simulator**. BLE and Wi-Fi adapters are outside this transport.
+- **OBD report** shows the latest sensor replies in metric units. Dashes indicate no valid reply. Adapter voltage alone cannot establish a vehicle connection. Boost uses manifold minus barometric pressure and economy is estimated. The report makes no vehicle changes. Do not clear trouble codes for this test.
+- Parked test sequence: verify the simulator label, switch it off and confirm readings disappear, check the report, pause for Torque and check the report again. Verify the factory launcher remains accessible.
 
 ## Build
 Open this folder in Android Studio, then **Build → Build APK(s)**, or run `./gradlew assembleRelease`.
@@ -11,7 +30,7 @@ Pushes to `main` also build `app-debug.apk` and `app-release.apk` via GitHub Act
 The release APK is R8-shrunk and has no libraries besides the Kotlin stdlib.
 
 ## Install
-Sideload the APK with your Honda hack or `adb install -r app-release.apk`, press Home, pick **Civic** and choose "Always".
+Sideload the APK with your Honda hack or `adb install -r app-release.apk`, open **Civic** from the app list and keep the factory default during testing.
 
 ## What it does
 - Home: clock/date with quick controls (volume −/+, Day/Night dimming toggle, Settings), now playing with prev/play/next, Maps card with Home/Work/Saved Places navigation, blue 2016 Civic sedan with live speed, RPM bar, warning alerts and a dedicated Drive HUD button, phone, app drawer, and an optional pinned favorites dock

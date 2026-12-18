@@ -6,13 +6,14 @@ plugins {
 android {
     namespace = "com.civic.launcher"
     compileSdk = 34
+    sourceSets["main"].java.srcDir("../common")
 
     defaultConfig {
         applicationId = "com.civic.launcher"
         minSdk = 17          // Honda Display Audio = Android 4.2.2
         targetSdk = 22       // install-time permissions, no runtime prompts
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     buildTypes {

@@ -37,11 +37,26 @@ class SettingsActivity : Activity() {
         val wallLabel = if (wallPath == null) "Aurora theme" else File(wallPath).name
 
         val items = mutableListOf<View>(
+            item("Dashboard data", if (NativeData.enabled(this)) "Head unit + phone" else "OBD / simulator") {
+                val native = !NativeData.enabled(this)
+                getSharedPreferences("companion", 0).edit().putBoolean("native", native).apply()
+                if (native) stopService(Intent(this, ObdService::class.java))
+                else startService(Intent(this, ObdService::class.java))
+                render()
+            },
+            item("Native data & phone", "Live readings") { NativeData.show(this) },
+            item("Companion", CompanionLink.status) { CompanionLink.choose(this) },
+            item("OBD report", "View live replies") { showObdReport() },
+            item("Adapter access", if (Prefs.obdPaused(this)) "Paused for Torque" else "Civic launcher") {
+                Prefs.setObdPaused(this, !Prefs.obdPaused(this))
+                if (!NativeData.enabled(this)) ObdService.restart(this)
+                render()
+            },
             item("OBD adapter", Prefs.obdMac(this) ?: "auto (name contains OBD/ELM)") { pickObd() },
             item("OBD simulator", if (Prefs.obdSim(this)) "On (demo drive data)" else "Off") {
                 val next = !Prefs.obdSim(this)
                 Prefs.setObdSim(this, next)
-                ObdService.restart(this)
+                if (!NativeData.enabled(this)) ObdService.restart(this)
                 Toast.makeText(this, if (next) "OBD simulator enabled" else "OBD simulator off", Toast.LENGTH_SHORT).show()
                 render()
             },
@@ -233,15 +248,30 @@ class SettingsActivity : Activity() {
             }.show()
     }
 
+    private fun showObdReport() {
+        val dialog = AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+            .setTitle("Sensor replies • metric")
+            .setMessage(ObdReport.describe(CarBus.data))
+            .setPositiveButton("Close", null).show()
+        val update: (CarData) -> Unit = { dialog.setMessage(ObdReport.describe(it)) }
+        dialog.setOnDismissListener { CarBus.remove(update) }
+        CarBus.add(update)
+    }
+
     private fun pickObd() {
         val devs = BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.toList().orEmpty()
-        if (devs.isEmpty()) {
-            runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-            return
-        }
-        AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Paired devices")
-            .setItems(devs.map { "${it.name}  (${it.address})" }.toTypedArray()) { _, i ->
-                Prefs.setObdMac(this, devs[i].address); ObdService.restart(this); render()
+        val names = devs.map { "${it.name}  (${it.address})" } + "Open Bluetooth settings"
+        AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Select a Classic Bluetooth OBD adapter")
+            .setItems(names.toTypedArray()) { _, i ->
+                if (i == devs.size) {
+                    runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }.onFailure {
+                        Toast.makeText(this, "Bluetooth settings unavailable on this unit", Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    Prefs.setObdMac(this, devs[i].address)
+                    if (!NativeData.enabled(this)) ObdService.restart(this)
+                    render()
+                }
             }.show()
     }
 
