@@ -186,6 +186,7 @@ class PhoneActivity : Activity() {
         account.line("Spotify queue",21,bold=true)
         val info = account.line("",14,soft,6)
         val link = account.action("Link Spotify") { SpotifyQueue.configure(this) }
+        body.action("Wireless launcher update") { UpdateSender.menu(this) }
         val records = body.card()
         records.line("Vehicle discovery",21,bold=true)
         reportStatus = records.line("",14,soft,6)
@@ -299,6 +300,7 @@ class PhoneActivity : Activity() {
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == UpdateSender.PICK && result == RESULT_OK) { data?.data?.let { UpdateSender.prepare(this,it) }; return }
         if (code == MapPreview.REQUEST && result == RESULT_OK && data != null &&
             Build.VERSION.SDK_INT >= 34 && LinkService.preview != null) {
             startForegroundService(Intent(this,MapPreview::class.java).putExtra("consent",data))

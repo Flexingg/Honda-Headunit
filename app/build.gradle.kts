@@ -14,8 +14,8 @@ android {
         applicationId = "com.civic.launcher"
         minSdk = 17          // Honda Display Audio = Android 4.2.2
         targetSdk = 22       // install-time permissions, no runtime prompts
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
     }
 
     buildTypes {
@@ -30,7 +30,19 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-    kotlinOptions { jvmTarget = "1.8" }
+    kotlinOptions { jvmTarget = "1.9" }
+    // Optional persistent key for private builds. Keep signing material outside the repo.
+    System.getenv("CIVIC_KEYSTORE")?.let { path ->
+        val personal = signingConfigs.create("personal") {
+            storeFile = file(path)
+            storePassword = requireNotNull(System.getenv("CIVIC_STORE_PASSWORD"))
+            keyAlias = System.getenv("CIVIC_ALIAS") ?: "civic"
+            keyPassword = System.getenv("CIVIC_KEY_PASSWORD") ?: storePassword
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+        buildTypes.getByName("release").signingConfig = personal
+    }
     lint { abortOnError = false; disable += "ExpiredTargetSdkVersion" }
 }
 

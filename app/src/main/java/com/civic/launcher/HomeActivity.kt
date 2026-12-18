@@ -237,6 +237,12 @@ class HomeActivity : Activity() {
         if (!largePlayer) queueDialog?.dismiss()
     }
 
+    private fun modeMenu() {
+        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf("Vehicle style","Wireless update")) { _,i ->
+            if (i==0) chooseDisplayMode { recreate() } else Wireless.listen(this)
+        }.show()
+    }
+
     private fun navOptions() {
         AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Show guidance on Honda")
             .setSingleChoiceItems(NavMode.values().map { it.label }.toTypedArray(),navMode.ordinal) { dialog,i ->
@@ -485,7 +491,7 @@ class HomeActivity : Activity() {
         focusBar.visible(false)
         top = row(
             clock.weight(1.5f), date.weight(2.8f),
-            key("Mode") { chooseDisplayMode { recreate() } },
+            key("Mode") { modeMenu() },
             nightBtn,
             key("Settings", 1.4f) { startActivity(Intent(this, SettingsActivity::class.java)) }
         ).band(50)

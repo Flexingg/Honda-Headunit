@@ -160,6 +160,7 @@ class LinkService : Service(), LocationListener {
 
             }
             val address = requireNotNull(intent?.getStringExtra("address"))
+            prefs.edit().putString("updatePeer",address).apply()
             val device = getSystemService(BluetoothManager::class.java)!!.adapter!!.getRemoteDevice(address)
             dial(device)
         } catch (_: Exception) {
