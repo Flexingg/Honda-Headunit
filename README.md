@@ -4,19 +4,23 @@
 
 Panorama is the new default for dashboards without an explicit layout selection. Existing layout preferences remain available. Tap the model name or **More → Mode & layout → Dashboard layout → Panorama**. Tap the car, directions or music for a full view. Back returns home. A long press on the car opens Drive HUD. The weather beside the clock is for the destination town set in Companion. Tap the clock for details. Previously configured layouts can also switch via Maps → Dashboard layout.
 
-**First signing setup** from an authenticated checkout on a trusted computer with JDK 17, Bash and GitHub CLI, run `bash tools/setup-releases.sh --auto` only if starting a new identity. This generates the key and password in ~/.civic-signing and sets encrypted Actions secrets on Flexingg/Honda-Headunit. It refuses to overwrite existing credentials. Move the password to a password manager and back up the key privately. Use the manual steps below for existing personal keys.
+### Personal test updates
+
+No setup is needed for the shared test builds. The Actions archives contain app-release.apk and phone-release.apk. After merge, main publishes civic-launcher.apk and civic-companion.apk to GitHub Releases with the same test identity unless private signing is configured. Both workflows use elapsed seconds since January 2020 as the version code. The phone checks release asset hashes and both devices still check signatures and versions.
+
+**The test key is public.** Anyone can sign an APK with it. Use only builds from your trusted repository. The certificate alone cannot establish who made an APK. Never reuse this fixture for another project. Older random debug keys cannot be reproduced. Keep the working installation if Android reports a conflict.
 
 Companion has an adaptive instrument icon and a **Civic updates** card. Tap **Check GitHub for both apps** to compare the phone and connected Honda with the latest signed release. Enable daily checks to refresh the status when opening Companion. Downloads and installation always require your action.
 
-### Enable stable updates once
+### Optional private signing for a separate installation
 
-Keep the original signing key if you have it. Android checks the package name and certificate on every update. A new key cannot replace a differently signed debug install. Keep the working copy if Android reports a conflict. Always keep the factory Home available. The signed release channel is separate from temporary pull request builds.
+Keep the original signing key if you have it. Android checks the package name and certificate on every update. A new key cannot replace a differently signed debug install. Keep the working copy if Android reports a conflict. Always keep the factory Home available. Private keys cannot update public test installations.
 
 1. Use a trusted computer with Bash, JDK 17 and GitHub CLI. Sign in with `gh auth login` using a repository administrator account. Review the release workflow and restrict write access to trusted maintainers.
 2. In a trusted checkout run `bash tools/setup-releases.sh` to reuse the personal PKCS12 key at `~/.civic-signing/personal.p12` (alias `civic`, shared store and key password). Set CIVIC_KEYSTORE for a different absolute path. Only when starting a new signing identity use `bash tools/setup-releases.sh --create`. Back up the file and password separately and securely. Never paste them into chats, issues or source control.
 3. Confirm the fingerprint. The script asks before storing the keystore and password as encrypted Actions secrets. It refuses to overwrite existing secrets. If either secret already exists, check the repository settings and restore the original pair. Workflows with secret access must remain trusted.
-4. Once merged, run **Actions → Signed Civic release → Run workflow** on main. Subsequent main pushes automatically publish both APKs after the release job tests and verifies them. Without credentials the job skips publishing. The version code is 10000 plus the release workflow run number. Keep the workflow counter increasing.
-5. For the first installation use **civic-companion.apk** and **civic-launcher.apk** from the same [GitHub release](https://github.com/Flexingg/Honda-Headunit/releases/latest). Later, use Companion to update in place. Avoid installing temporary Actions builds over the signed apps.
+4. Once merged, run **Actions → Signed Civic release → Run workflow** on main. Subsequent main pushes automatically publish both APKs after the release job tests and verifies them. Without credentials the job uses the public test key and refuses to supersede an existing private Civic release.
+5. For the first installation use **civic-companion.apk** and **civic-launcher.apk** from the same [GitHub release](https://github.com/Flexingg/Honda-Headunit/releases/latest). Later, use Companion to update in place. Do not mix public test builds with private releases.
 
 ### Verify on a parked vehicle
 

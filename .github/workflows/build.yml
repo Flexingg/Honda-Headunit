@@ -27,35 +27,31 @@ jobs:
       - name: Test discovery comparisons
         run: ./gradlew :discovery:testDebugUnitTest
 
-      - name: Build unsigned release candidates
-        env:
-          CIVIC_BUILD_NUMBER: "9000"
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Assign shared version code
+        run: bash tools/civic-version.sh
 
-      - name: Build temporary APKs
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build both apps and standalone discovery
+        run: ./gradlew :app:assembleRelease :phone:assembleRelease :discovery:assembleDebug --stacktrace
 
-      - name: Verify release signing with a disposable test key
-        env:
-          CIVIC_BUILD_NUMBER: "9000"
-          PASSWORD: "disposable-ci-test"
+      - name: Sign and verify public test pair
         run: |
-          keyfile="$RUNNER_TEMP/test-key.p12"
-          keytool -genkeypair -keystore "$keyfile" -storetype PKCS12 -alias civic -storepass:env PASSWORD -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable test"
-          bash tools/sign-pair.sh "$keyfile"
-          rm -f "$keyfile" civic-launcher.apk civic-companion.apk
-      - name: Upload temporary launcher test build
+          bash tools/sign-test-pair.sh
+          mv civic-launcher.apk app-release.apk
+          mv civic-companion.apk phone-release.apk
+
+      - name: Upload launcher test build
         uses: actions/upload-artifact@v4
         with:
           name: civic-launcher-apks
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app-release.apk
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload Android phone companion
         uses: actions/upload-artifact@v4
         with:
           name: civic-phone-companion
-          path: phone/build/outputs/apk/debug/phone-debug.apk
+          path: phone-release.apk
           if-no-files-found: error
           retention-days: 30
 

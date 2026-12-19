@@ -25,28 +25,30 @@ jobs:
           PASSWORD: ${{ secrets.CIVIC_STORE_PASSWORD }}
         run: |
           if [[ -z "$KEY" && -z "$PASSWORD" ]]; then
-            echo "::notice::Run tools/setup-releases.sh once to enable signed releases."
+            echo "public=yes" >> "$GITHUB_OUTPUT"
+            echo "::warning::Personal test build with a publicly known signing key."
           elif [[ -z "$KEY" || -z "$PASSWORD" ]]; then
             echo "::error::Incomplete signing configuration."
             exit 1
           else
-            echo "ready=yes" >> "$GITHUB_OUTPUT"
-            echo "CIVIC_BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+            echo "public=no" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v4
-        if: steps.signing.outputs.ready == 'yes'
         with:
           persist-credentials: false
       - uses: actions/setup-java@v4
-        if: steps.signing.outputs.ready == 'yes'
         with:
           distribution: temurin
           java-version: '17'
+      - name: Assign shared version code
+        run: bash tools/civic-version.sh
       - name: Test and build unsigned APKs
-        if: steps.signing.outputs.ready == 'yes'
         run: ./gradlew --no-daemon :discovery:testDebugUnitTest :app:assembleRelease :phone:assembleRelease
+      - name: Sign personal test pair
+        if: steps.signing.outputs.public == 'yes'
+        run: bash tools/sign-test-pair.sh
       - name: Sign and verify both packages
-        if: steps.signing.outputs.ready == 'yes'
+        if: steps.signing.outputs.public == 'no'
         env:
           KEY: ${{ secrets.CIVIC_KEYSTORE_BASE64 }}
           PASSWORD: ${{ secrets.CIVIC_STORE_PASSWORD }}
@@ -59,8 +61,8 @@ jobs:
           unset KEY
           bash tools/sign-pair.sh "$keyfile"
       - name: Publish complete update pair
-        if: steps.signing.outputs.ready == 'yes'
         env:
+          PUBLIC_TEST: ${{ steps.signing.outputs.public }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -68,5 +70,14 @@ jobs:
           tag="civic-$CIVIC_BUILD_NUMBER"
           latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
           if [[ "$latest" =~ ^civic-([0-9]+)$ ]] && (( BASH_REMATCH[1] >= CIVIC_BUILD_NUMBER )); then exit 0; fi
-          gh release create "$tag" civic-companion.apk civic-launcher.apk --draft --target "$GITHUB_SHA" --title "Civic • build $CIVIC_BUILD_NUMBER" --generate-notes
+          title="Civic • build $CIVIC_BUILD_NUMBER"
+          if [[ "$PUBLIC_TEST" == yes ]]; then
+            title="Civic • public test key • build $CIVIC_BUILD_NUMBER"
+            previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json name --jq '.[0].name // ""')
+            if [[ "$latest" == civic-* && "$previous" != "Civic • public test key • build "* ]]; then
+              echo "::error::Refusing to replace a privately signed release with a test key."
+              exit 1
+            fi
+          fi
+          gh release create "$tag" civic-companion.apk civic-launcher.apk --draft --target "$GITHUB_SHA" --title "$title" --generate-notes
           gh release edit "$tag" --draft=false --latest
