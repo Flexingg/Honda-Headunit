@@ -19,9 +19,9 @@ object UpdateSender {
     private const val REPO="Flexingg/Honda-Headunit"
     fun menu(a: Activity) {
         AlertDialog.Builder(a).setTitle("Wireless launcher update").setItems(arrayOf(
-            "Download latest GitHub release","Choose launcher APK or build ZIP","Open GitHub Actions")) { _,i ->
+            "Check both apps on GitHub","Choose launcher APK or build ZIP","Open GitHub Actions")) { _,i ->
             when(i) {
-                0 -> prepare(a,null)
+                0 -> AppUpdates.check(a,true)
                 1 -> a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                     .addCategory(Intent.CATEGORY_OPENABLE),PICK)
                 else -> a.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+REPO+"/actions")))
@@ -41,26 +41,7 @@ object UpdateSender {
             }
         }
     }
-    private fun download(file: File) {
-        val api = URL("https://api.github.com/repos/"+REPO+"/releases/latest").openConnection() as HttpsURLConnection
-        api.connectTimeout=8000; api.readTimeout=12000
-        val assets = try { JSONObject(api.inputStream.bufferedReader().use { it.readText() }).getJSONArray("assets") }
-            finally { api.disconnect() }
-        val asset=(0 until assets.length()).map { assets.getJSONObject(it) }.first {
-            it.getString("name") in listOf("app-release.apk","civic-launcher.apk")
-        }
-        val url=asset.getString("browser_download_url")
-        require(url.startsWith("https://github.com/"+REPO+"/releases/download/"))
-        val conn=URL(url).openConnection() as HttpsURLConnection
-        conn.connectTimeout=8000; conn.readTimeout=20000
-        try { conn.inputStream.use { copy(it,file) } } finally { conn.disconnect() }
-        val expected=asset.optString("digest")
-        if (expected.startsWith("sha256:")) {
-            val hash=java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
-            require(hash.joinToString("") { "%02x".format(it) }==expected.removePrefix("sha256:"))
-        }
-    }
-    fun prepare(a:Activity,uri:Uri?) {
+    fun prepare(a:Activity,uri:Uri?,asset:AppUpdates.Asset?=null) {
         val address=a.getSharedPreferences("link",0).getString("updatePeer",null)
         if (address==null) { Toast.makeText(a,"Connect to Honda once first",Toast.LENGTH_LONG).show(); return }
         Toast.makeText(a,"Checking update…",Toast.LENGTH_SHORT).show()
@@ -68,7 +49,7 @@ object UpdateSender {
             val apk=File.createTempFile("launcher",".apk",a.cacheDir)
             val raw=File.createTempFile("archive",".zip",a.cacheDir)
             try {
-                if (uri==null) download(apk)
+                if (uri==null) AppUpdates.download(requireNotNull(asset),apk)
                 else {
                     requireNotNull(a.contentResolver.openInputStream(uri)).use { copy(it,raw) }
                     ZipFile(raw).use { z ->
@@ -80,6 +61,7 @@ object UpdateSender {
                 }
                 val pkg=requireNotNull(a.packageManager.getPackageArchiveInfo(apk.path,0))
                 require(pkg.packageName=="com.civic.launcher")
+                if(asset!=null) require(pkg.versionCode==asset.code && asset.code>(LinkService.launcherBuild ?: 0))
                 a.runOnUiThread {
                     if (a.isDestroyed || a.isFinishing) { apk.delete(); return@runOnUiThread }
                     AlertDialog.Builder(a).setTitle("Civic "+pkg.versionName)
@@ -89,7 +71,7 @@ object UpdateSender {
                 }
             } catch (_:Exception) {
                 apk.delete()
-                a.runOnUiThread { Toast.makeText(a,if (uri==null) "No accessible release. Choose an Actions ZIP." else "Choose a Civic launcher APK or ZIP.",Toast.LENGTH_LONG).show() }
+                a.runOnUiThread { Toast.makeText(a,if (uri==null) "Could not verify a newer launcher. Keep your installed copy." else "Choose a Civic launcher APK or ZIP.",Toast.LENGTH_LONG).show() }
             } finally { raw.delete() }
         }
     }

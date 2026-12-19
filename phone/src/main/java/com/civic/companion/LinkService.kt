@@ -52,6 +52,7 @@ class LinkService : Service(), LocationListener {
         val position: Long, val duration: Long, val cover: ByteArray?, val guide: Pair<String,String>?,
         val speed: Float?, val gpsEnabled: Boolean, val mediaEnabled: Boolean, val mapsEnabled: Boolean)
     companion object {
+        @Volatile var launcherBuild:Int?=null
         @Volatile var tripLine = ""
         @Volatile var pending: String? = null
         @Volatile var status = "Disconnected"
@@ -85,6 +86,7 @@ class LinkService : Service(), LocationListener {
                     if (!destroyed && socket === link) {
                         handler.removeCallbacks(timeout)
                         socket = null
+                        launcherBuild=null
                         preview = null
                         EngineReader.stop("Honda disconnected")
                         journey.pause()
@@ -354,6 +356,9 @@ class LinkService : Service(), LocationListener {
                 CivicWire.PREVIOUS -> controls?.skipToPrevious()
                 CivicWire.NONE -> {
                     if (target == Artwork.REQUEST) hd = true
+                    ReleasePair.reported(seek)?.let { code ->
+                        handler.post { if(socket===link) launcherBuild=code }
+                    }
                     if (seek == EngineFrame.REQUEST) sendEngine=true
                 }
                 else -> error("Unsupported command")
@@ -367,6 +372,7 @@ class LinkService : Service(), LocationListener {
         destroyed = true
         handler.removeCallbacksAndMessages(null)
         EngineReader.stop()
+        launcherBuild=null
         journey.finish()
         tripLine = ""
         clearRoute()

@@ -1,0 +1,82 @@
+name: Signed Civic release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: civic-stable
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Flexingg/Honda-Headunit'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check signing configuration
+        id: signing
+        env:
+          KEY: ${{ secrets.CIVIC_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.CIVIC_STORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEY" && -z "$PASSWORD" ]]; then
+            echo "::notice::Run tools/setup-releases.sh once to enable signed releases."
+          elif [[ -z "$KEY" || -z "$PASSWORD" ]]; then
+            echo "::error::Incomplete signing configuration."
+            exit 1
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+            echo "CIVIC_BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.signing.outputs.ready == 'yes'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: steps.signing.outputs.ready == 'yes'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test and build unsigned APKs
+        if: steps.signing.outputs.ready == 'yes'
+        run: ./gradlew --no-daemon :discovery:testDebugUnitTest :app:assembleRelease :phone:assembleRelease
+      - name: Sign and verify both packages
+        if: steps.signing.outputs.ready == 'yes'
+        env:
+          KEY: ${{ secrets.CIVIC_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.CIVIC_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile="$(mktemp)"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$KEY" | base64 -d > "$keyfile"
+          unset KEY
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          for module in app phone; do
+            name=launcher
+            if [[ "$module" == phone ]]; then name=companion; fi
+            unsigned="$module/build/outputs/apk/release/$module-release-unsigned.apk"
+            apk="civic-$name.apk"
+            "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias civic --ks-pass env:PASSWORD --key-pass env:PASSWORD --v1-signing-enabled true --v2-signing-enabled true --out "$apk" "$unsigned"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$name.txt"
+            grep -F "package: name='com.civic.$name' versionCode='$CIVIC_BUILD_NUMBER'" "$RUNNER_TEMP/$name.txt"
+          done
+      - name: Publish complete update pair
+        if: steps.signing.outputs.ready == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
+          tag="civic-$CIVIC_BUILD_NUMBER"
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ "$latest" =~ ^civic-([0-9]+)$ ]] && (( BASH_REMATCH[1] >= CIVIC_BUILD_NUMBER )); then exit 0; fi
+          gh release create "$tag" civic-companion.apk civic-launcher.apk --draft --target "$GITHUB_SHA" --title "Civic • build $CIVIC_BUILD_NUMBER" --generate-notes
+          gh release edit "$tag" --draft=false --latest

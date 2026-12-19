@@ -95,7 +95,7 @@ object CompanionLink {
         if (worker != null) return
         val address = prefs(c).getString("peer", null) ?: return
         status = "Waiting for selected phone"
-        val next = Receiver(address)
+        val next = Receiver(address,c.packageManager.getPackageInfo(c.packageName,0).versionCode)
         worker = next
         thread(name = "CompanionReceiver", isDaemon = true) { next.listen() }
     }
@@ -134,7 +134,7 @@ object CompanionLink {
         MediaBridge.listener?.invoke(MediaBridge.last)
     }
 
-    private class Receiver(val address: String) {
+    private class Receiver(val address: String,val installed:Int) {
         @Volatile var stopped = false
         @Volatile var server: BluetoothServerSocket? = null
         @Volatile var socket: BluetoothSocket? = null
@@ -173,6 +173,7 @@ object CompanionLink {
             val output = DataOutputStream(client.outputStream)
             var album: android.graphics.Bitmap? = null
             var previous = -1
+            var announced=false
             val timeout = Runnable { runCatching { client.close() } }
             ui.postDelayed(timeout, 5000)
             try {
@@ -225,7 +226,12 @@ object CompanionLink {
                     val operation = if (requested != null) CivicWire.SEEK else command.getAndSet(0)
                     output.writeByte(operation)
                     output.writeInt(requested?.first ?: if (operation == CivicWire.NONE) Artwork.REQUEST else 0)
-                    output.writeLong(requested?.second ?: if(operation==CivicWire.NONE) EngineFrame.REQUEST else 0L)
+                    output.writeLong(when {
+                        requested!=null -> requested.second
+                        operation!=CivicWire.NONE -> 0L
+                        !announced -> { announced=true; ReleasePair.announcement(installed) }
+                        else -> EngineFrame.REQUEST
+                    })
                     val packet = transfer.get()
                     if (confirmed && packet?.complete == true && transfer.compareAndSet(packet, null)) {
                         update { ReportLink.status = "Saved on phone" }

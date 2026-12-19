@@ -14,8 +14,8 @@ android {
         applicationId = "com.civic.launcher"
         minSdk = 17          // Honda Display Audio = Android 4.2.2
         targetSdk = 22       // install-time permissions, no runtime prompts
-        versionCode = 12
-        versionName = "1.11"
+        versionCode = System.getenv("CIVIC_BUILD_NUMBER")?.toInt() ?: 13
+        versionName = "1.12"
     }
 
     buildTypes {
@@ -23,7 +23,6 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

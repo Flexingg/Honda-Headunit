@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Three illuminated strokes trace the road and the open C of the dial. -->
+    <path android:fillColor="#185FFF" android:pathData="M77,69 A28,28 0,1 1,76,36 L70,42 A20,20 0,1 0,70,64 Z"/>
+    <path android:fillColor="#43DAFF" android:pathData="M26,53 A28,28 0,0 1,76,36 L70,42 A20,20 0,0 0,34,53 Z"/>
+    <path android:fillColor="#F4FBFF" android:pathData="M46,55 Q47,51 51,50 L82,43 L57,60 Q53,63 49,60 Q46,58 46,55 Z"/>
+    <path android:fillColor="#0A1733" android:pathData="M50,55 A3,3 0,1 1,56,55 A3,3 0,1 1,50,55"/>
+    <path android:fillColor="#43DAFF" android:pathData="M74,56 L83,56 L80,62 L71,62 Z"/>
+</vector>

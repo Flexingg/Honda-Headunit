@@ -11,8 +11,8 @@ android {
         applicationId = "com.civic.companion"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = System.getenv("CIVIC_BUILD_NUMBER")?.toInt() ?: 9
+        versionName = "1.8"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
@@ -32,3 +32,5 @@ android {
         buildTypes.getByName("release").signingConfig = personal
     }
 }
+
+dependencies { implementation("androidx.core:core:1.12.0") }
