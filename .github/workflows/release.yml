@@ -1,0 +1,83 @@
+name: Signed Civic release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: civic-stable
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Flexingg/Honda-Headunit'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check signing configuration
+        id: signing
+        env:
+          KEY: ${{ secrets.CIVIC_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.CIVIC_STORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEY" && -z "$PASSWORD" ]]; then
+            echo "public=yes" >> "$GITHUB_OUTPUT"
+            echo "::warning::Personal test build with a publicly known signing key."
+          elif [[ -z "$KEY" || -z "$PASSWORD" ]]; then
+            echo "::error::Incomplete signing configuration."
+            exit 1
+          else
+            echo "public=no" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assign shared version code
+        run: bash tools/civic-version.sh
+      - name: Test and build unsigned APKs
+        run: ./gradlew --no-daemon :discovery:testDebugUnitTest :app:assembleRelease :phone:assembleRelease
+      - name: Sign personal test pair
+        if: steps.signing.outputs.public == 'yes'
+        run: bash tools/sign-test-pair.sh
+      - name: Sign and verify both packages
+        if: steps.signing.outputs.public == 'no'
+        env:
+          KEY: ${{ secrets.CIVIC_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.CIVIC_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile="$(mktemp)"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$KEY" | base64 -d > "$keyfile"
+          unset KEY
+          bash tools/sign-pair.sh "$keyfile"
+      - name: Publish complete update pair
+        env:
+          PUBLIC_TEST: ${{ steps.signing.outputs.public }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
+          tag="civic-$CIVIC_BUILD_NUMBER"
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ "$latest" =~ ^civic-([0-9]+)$ ]] && (( BASH_REMATCH[1] >= CIVIC_BUILD_NUMBER )); then exit 0; fi
+          title="Civic • build $CIVIC_BUILD_NUMBER"
+          if [[ "$PUBLIC_TEST" == yes ]]; then
+            title="Civic • public test key • build $CIVIC_BUILD_NUMBER"
+            previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json name --jq '.[0].name // ""')
+            if [[ "$latest" == civic-* && "$previous" != "Civic • public test key • build "* ]]; then
+              echo "::error::Refusing to replace a privately signed release with a test key."
+              exit 1
+            fi
+          fi
+          gh release create "$tag" civic-companion.apk civic-launcher.apk --draft --target "$GITHUB_SHA" --title "$title" --generate-notes
+          gh release edit "$tag" --draft=false --latest

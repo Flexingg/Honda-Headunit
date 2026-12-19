@@ -196,7 +196,35 @@ class PhoneActivity : Activity() {
         account.line("Spotify queue",21,bold=true)
         val info = account.line("",14,soft,6)
         val link = account.action("Link Spotify") { SpotifyQueue.configure(this) }
-        body.action("Wireless launcher update") { UpdateSender.menu(this) }
+        val updates=body.card(0xff112b46.toInt())
+        updates.line("Civic updates",21,bold=true)
+        val versions=updates.line("",15,ice,8)
+        val updateNote=updates.line("",14,soft,6)
+        updates.action("Check GitHub for both apps",true) { AppUpdates.check(this,true) }
+        updates.add(CheckBox(this).apply {
+            text="Check daily when Companion opens"
+            isChecked=prefs.getBoolean("dailyUpdates",false)
+            setOnCheckedChangeListener { _,checked ->
+                prefs.edit().putBoolean("dailyUpdates",checked).apply()
+                if(checked) AppUpdates.daily(this@PhoneActivity)
+            }
+        })
+        updates.action("Wireless launcher update") { UpdateSender.menu(this) }
+        val ownBuild=packageManager.getPackageInfo(packageName,0).versionCode
+        val engine=body.card()
+        engine.line("OBD discovery",21,bold=true)
+        engine.line("Bluetooth Classic ELM327  ·  Read only",14,ice,6)
+        val obdStatus=engine.line("",15,soft,10)
+        val obdButton=engine.action("Scan adapter") { EngineReader.choose(this) }
+        val obdReport=engine.line("",14,soft,10)
+        engine.action("Share last scan") {
+            val reportText=prefs.getString("engineReport",null)
+            if(reportText==null) Toast.makeText(this,"Scan an adapter first",Toast.LENGTH_SHORT).show()
+            else startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type="text/plain"
+                putExtra(Intent.EXTRA_TEXT,reportText)
+            },"Share OBD report"))
+        }
         val records = body.card()
         records.line("Vehicle discovery",21,bold=true)
         reportStatus = records.line("",14,soft,6)
@@ -229,6 +257,11 @@ class PhoneActivity : Activity() {
         }
         var nextRefresh=0L
         paintLive = {
+            versions.text="Companion  ·  $ownBuild\nLauncher  ·  "+(LinkService.launcherBuild?.toString() ?: "Connect an updated Honda")
+            updateNote.text=AppUpdates.summary(this,ownBuild)
+            obdStatus.text=EngineReader.note
+            obdButton.text=if(EngineReader.running) "Stop reader" else "Scan adapter"
+            obdReport.text=prefs.getString("engineReport","")
             val live = LinkService.preview
             stream.visibility = if (Build.VERSION.SDK_INT >= 34 && live != null) View.VISIBLE else View.GONE
             stream.text = if (MapPreview.active) "Stop map preview" else "Share map preview"
@@ -336,7 +369,7 @@ class PhoneActivity : Activity() {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
-    override fun onResume() { super.onResume(); VoiceActivity.foreground=this; refresh.run() }
+    override fun onResume() { super.onResume(); VoiceActivity.foreground=this; refresh.run(); AppUpdates.daily(this) }
     override fun onPause() { VoiceActivity.foreground=null; status.removeCallbacks(refresh); super.onPause() }
 
     private fun connect() {

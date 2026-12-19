@@ -11,7 +11,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
-    <application android:label="Civic Companion" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <application android:icon="@mipmap/ic_companion" android:roundIcon="@mipmap/ic_companion" android:label="Civic Companion" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="com.civic.companion.updates" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
+        </provider>
         <activity android:name=".VoiceActivity" android:exported="false"/>
         <activity android:name=".PhoneActivity" android:exported="true">
             <intent-filter>

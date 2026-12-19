@@ -2,6 +2,7 @@ package com.civic.launcher
 
 import com.civic.shared.Dashboard
 import com.civic.shared.DashboardState
+import com.civic.shared.Metric.*
 import com.civic.shared.Panel
 import com.civic.shared.NavMode
 import com.civic.shared.Maneuver
@@ -68,6 +69,8 @@ class HomeActivity : Activity() {
     private lateinit var dock: LinearLayout
     private var nightScrim: View? = null
     private var lastPinnedKey = ""
+    private var panorama:Panorama?=null
+    private lateinit var classic:View
     private val content by lazy { build() }
 
     private lateinit var gauges:Instruments
@@ -81,6 +84,7 @@ class HomeActivity : Activity() {
     private var accent=0
     private lateinit var badgeText:TextView
     private fun instrumentPanel() {
+        panorama?.vehicle(speed.text,speedUnit.text,obdState.text,rpm.text,carLine.text)
         val full=rendered?.focus==Panel.CAR
         val active=full && options.getBoolean("gauges",false)
         gaugeKey.visible(full)
@@ -100,6 +104,17 @@ class HomeActivity : Activity() {
         val useRevs=revs!=null && (options.getBoolean("revs",false) || percent==null)
         gauges.rightLabel=when { useRevs -> "RPM"; percent!=null -> "ROUTE %"; else -> "TIME" }
         gauges.right=if(useRevs) revs.toString() else percent?.toString() ?: clock.text.toString()
+        gauges.raceRpm=null
+        if(mode==DisplayMode.RACE && NativeData.enabled(this)) {
+            val frame=CompanionLink.engine
+            gauges.raceRpm=frame[RPM]
+            frame[LOAD]?.let { gauges.leftLabel="LOAD %"; gauges.left=it.toString() }
+            frame[THROTTLE]?.let { gauges.rightLabel="THROTTLE %"; gauges.right=it.toString() }
+            if(gauges.rightLabel=="RPM" && gauges.raceRpm!=null) {
+                gauges.rightLabel="TIME"
+                gauges.right=clock.text.toString()
+            }
+        }
         gauges.invalidate()
     }
     private fun appearance(t:MediaBridge.Track?=CompanionLink.track) {
@@ -137,6 +152,32 @@ class HomeActivity : Activity() {
     private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
     private fun showNative() {
         val data = nativeData
+        val frame=CompanionLink.engine
+        if(frame.readings.isNotEmpty()) {
+            val velocity=frame[SPEED]?.toFloat()
+            val current=velocity ?: data.speed
+            carArt.speed(current)
+            speed.text=CarBus.speedValue(this,current ?: Float.NaN)
+            obdState.text=if(velocity!=null) "Phone OBD" else data.source
+            val revs=frame[RPM]
+            rpm.text=revs?.let { "$it RPM" }.orEmpty()
+            rpmBar.setRpm(revs?.toFloat() ?: Float.NaN)
+            rpmBar.visible(revs!=null)
+            (rpm.parent as View).visible(revs!=null)
+            val coolant=frame[COOLANT]
+            carLine.setTextColor(if(coolant!=null && coolant<60) 0xff80dcff.toInt() else -1)
+            carLine.text=listOfNotNull(
+                coolant?.let { CarBus.temp(this,it.toFloat())+" coolant" },
+                frame[LOAD]?.let { "Load $it%" },
+                frame[THROTTLE]?.let { "Thr $it%" },
+                frame[INTAKE]?.let { CarBus.temp(this,it.toFloat())+" intake" },
+                frame[FUEL]?.let { "Fuel $it%" },
+                frame[PRESSURE]?.let { "$it kPa" },
+                frame[VOLTS]?.let { "%.1f V".format(it/1000f) }
+            ).take(if(rendered?.focus==Panel.CAR) 4 else 2).joinToString("  ·  ").ifBlank { data.detail }
+            instrumentPanel()
+            return
+        }
         carArt.speed(data.speed)
         speed.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
         obdState.text = data.source
@@ -234,7 +275,7 @@ class HomeActivity : Activity() {
         CompanionLink.onGuidance = ::showGuide
         showGuide()
         MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
-        if (NativeData.enabled(this)) nativeData.start()
+        if (NativeData.enabled(this)) { CompanionLink.onEngine=::showNative; nativeData.start() }
         else {
             CompanionLink.start(this)
             CarBus.add(carListener)
@@ -250,6 +291,7 @@ class HomeActivity : Activity() {
         CompanionLink.onGuidance = null
         carArt.speed(null)
         queueDialog?.dismiss()
+        CompanionLink.onEngine=null
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)
@@ -279,9 +321,22 @@ class HomeActivity : Activity() {
 
     private fun renderLayout() {
         val layout = dashboard.layout(android.os.SystemClock.elapsedRealtime())
+        panorama?.navigation(layout,navTitle.text,navDetail.text)
         if (layout == rendered) return
         rendered = layout
         val full = layout.full
+        panorama?.let { scene ->
+            classic.visible(full)
+            scene.visible(!full)
+            fun move(child:View,host:android.view.ViewGroup,weight:Float,horizontal:Boolean) {
+                if(child.parent===host) return
+                (child.parent as? android.view.ViewGroup)?.removeView(child)
+                if(full) host.addView(child.weight(weight,horizontal))
+                else host.addView(child,android.widget.FrameLayout.LayoutParams(-1,-1))
+            }
+            move(carArt,if(full) carBody as LinearLayout else scene.carHost,2.1f,true)
+            move(music,if(full) side as LinearLayout else scene.playerHost,1.5f,false)
+        }
         top.visible(!full && !layout.banner)
         banner.visible(layout.banner)
         focusBar.visible(full)
@@ -319,7 +374,8 @@ class HomeActivity : Activity() {
         navDetail.maxLines = if (layout.stacked) 2 else 4
 
         val largePlayer = layout.focus == Panel.MUSIC
-        music.format(largePlayer,layout.stacked)
+        val ribbon=panorama!=null && !full
+        music.format(largePlayer,layout.stacked || ribbon,ribbon)
         queueKey.visible(largePlayer)
         listsKey.visible(largePlayer)
         saveKey.visible(largePlayer)
@@ -327,8 +383,8 @@ class HomeActivity : Activity() {
     }
 
     private fun modeMenu() {
-        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf("Vehicle style","Wireless update","Appearance")) { _,i ->
-            when(i) { 0 -> chooseDisplayMode { recreate() }; 1 -> Wireless.listen(this); else -> optionsDialog() }
+        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf("Vehicle style","Wireless update","Appearance","Dashboard layout")) { _,i ->
+            when(i) { 0 -> chooseDisplayMode { recreate() }; 1 -> Wireless.listen(this); 2 -> optionsDialog(); else -> layoutOptions() }
         }.show()
     }
 
@@ -342,9 +398,9 @@ class HomeActivity : Activity() {
     }
 
     private fun layoutOptions() {
-        val choices = arrayOf("Balanced","Larger car","Larger music & maps","Media on the left")
+        val choices = arrayOf("Balanced","Larger car","Larger music & maps","Media on the left","Panorama")
         AlertDialog.Builder(this,AlertDialog.THEME_HOLO_DARK).setTitle("Dashboard layout")
-            .setSingleChoiceItems(choices,options.getInt("layout",0)) { dialog,i ->
+            .setSingleChoiceItems(choices,options.getInt("layout",4)) { dialog,i ->
                 options.edit().putInt("layout",i).apply()
                 dialog.dismiss()
                 recreate()
@@ -388,6 +444,8 @@ class HomeActivity : Activity() {
         bannerClock.text = clock.text
         scenery.refresh()
         date.text = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(now)
+        panorama?.updateClock(clock.text,date.text)
+        rendered?.let { panorama?.navigation(it,navTitle.text,navDetail.text) }
     }
 
     private fun updateImage(expanded: Boolean) {
@@ -777,7 +835,7 @@ class HomeActivity : Activity() {
         middleGap = View(this).band(6)
         side = col(maps.weight(1f, false), middleGap, music.weight(1.5f, false))
         sideGap = View(this).apply { layoutParams = LinearLayout.LayoutParams(px(6), -1) }
-        val layout = options.getInt("layout",0)
+        val layout = options.getInt("layout",4)
         cluster.weight(when (layout) { 1 -> 1.55f; 2 -> .92f; else -> 1.32f })
         side.weight(1f)
         val center = (if (layout == 3) row(side,sideGap,cluster) else row(cluster,sideGap,side)).weight(1f,false)
@@ -798,10 +856,38 @@ class HomeActivity : Activity() {
             band(56)
             visibility = View.GONE
         }
-        return col(top, banner, focusBar, View(this).band(6), center, bottomGap, shortcuts, dock).apply {
+        classic=col(top, banner, focusBar, View(this).band(6), center, bottomGap, shortcuts).apply {
             setPadding(px(10), px(8), px(10), px(8))
             setBackgroundColor(if (mode == DisplayMode.RACE) android.graphics.Color.BLACK else 0xBF030810.toInt())
         }
+        if(layout!=4) return col(classic.weight(1f,false),dock)
+        val scene=Panorama(this,mode,
+            { focus(Panel.CAR) },{ startActivity(Intent(this,HudActivity::class.java)) },
+            { focus(Panel.MAPS) },{ driveInfo() },{ modeMenu() },
+            { (shortcuts as LinearLayout).getChildAt(3).performClick() },
+            { navigationMenu() },{ PhoneLinks.show(this) },{ startActivity(Intent(this,AppsActivity::class.java)) },
+            { panoramaMenu() })
+        panorama=scene
+        val stage=android.widget.FrameLayout(this).apply {
+            addView(classic,android.widget.FrameLayout.LayoutParams(-1,-1))
+            addView(scene,android.widget.FrameLayout.LayoutParams(-1,-1))
+        }
+        return col(stage.weight(1f,false),dock)
+    }
+
+    private fun panoramaMenu() {
+        AlertDialog.Builder(this).setTitle("Civic").setItems(arrayOf(
+            "Mode & layout","Day / night","Car stats","Drive HUD","Assistant","Music","Settings")) { _,i ->
+            when(i) {
+                0 -> modeMenu()
+                1 -> toggleNightMode()
+                2 -> (shortcuts as LinearLayout).getChildAt(1).performClick()
+                3 -> startActivity(Intent(this,HudActivity::class.java))
+                4 -> phoneAction("voice")
+                5 -> (shortcuts as LinearLayout).getChildAt(3).performClick()
+                else -> startActivity(Intent(this,SettingsActivity::class.java))
+            }
+        }.show()
     }
 
     private fun showPlaces() {

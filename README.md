@@ -1,5 +1,42 @@
 # Civic Launcher
 
+## Launcher 1.13 and Companion 1.8
+
+Panorama is the new default for dashboards without an explicit layout selection. Existing layout preferences remain available. Tap the model name or **More → Mode & layout → Dashboard layout → Panorama**. Tap the car, directions or music for a full view. Back returns home. A long press on the car opens Drive HUD. The weather beside the clock is for the destination town set in Companion. Tap the clock for details. Previously configured layouts can also switch via Maps → Dashboard layout.
+
+### Personal test updates
+
+No setup is needed for the shared test builds. The Actions archives contain app-release.apk and phone-release.apk. After merge, main publishes civic-launcher.apk and civic-companion.apk to GitHub Releases with the same test identity unless private signing is configured. Both workflows use elapsed seconds since January 2020 as the version code. The phone checks release asset hashes and both devices still check signatures and versions.
+
+**The test key is public.** Anyone can sign an APK with it. Use only builds from your trusted repository. The certificate alone cannot establish who made an APK. Never reuse this fixture for another project. Older random debug keys cannot be reproduced. Keep the working installation if Android reports a conflict.
+
+Companion has an adaptive instrument icon and a **Civic updates** card. Tap **Check GitHub for both apps** to compare the phone and connected Honda with the latest signed release. Enable daily checks to refresh the status when opening Companion. Downloads and installation always require your action.
+
+### Optional private signing for a separate installation
+
+Keep the original signing key if you have it. Android checks the package name and certificate on every update. A new key cannot replace a differently signed debug install. Keep the working copy if Android reports a conflict. Always keep the factory Home available. Private keys cannot update public test installations.
+
+1. Use a trusted computer with Bash, JDK 17 and GitHub CLI. Sign in with `gh auth login` using a repository administrator account. Review the release workflow and restrict write access to trusted maintainers.
+2. In a trusted checkout run `bash tools/setup-releases.sh` to reuse the personal PKCS12 key at `~/.civic-signing/personal.p12` (alias `civic`, shared store and key password). Set CIVIC_KEYSTORE for a different absolute path. Only when starting a new signing identity use `bash tools/setup-releases.sh --create`. Back up the file and password separately and securely. Never paste them into chats, issues or source control.
+3. Confirm the fingerprint. The script asks before storing the keystore and password as encrypted Actions secrets. It refuses to overwrite existing secrets. If either secret already exists, check the repository settings and restore the original pair. Workflows with secret access must remain trusted.
+4. Once merged, run **Actions → Signed Civic release → Run workflow** on main. Subsequent main pushes automatically publish both APKs after the release job tests and verifies them. Without credentials the job uses the public test key and refuses to supersede an existing private Civic release.
+5. For the first installation use **civic-companion.apk** and **civic-launcher.apk** from the same [GitHub release](https://github.com/Flexingg/Honda-Headunit/releases/latest). Later, use Companion to update in place. Do not mix public test builds with private releases.
+
+### Verify on a parked vehicle
+
+- Choose **Update phone** to download, verify and open Android's installer. Android may first ask to allow this source. Return and tap the update again. Confirm that pairing and preferences survive.
+- Reconnect Companion. On Honda select **Mode → Wireless update**, then choose **Send to Honda** on the phone. Confirm installation on the head unit. Older launchers cannot report their build number and check the version during transfer instead.
+- Reopen Companion and check again. Both should show **Up to date** after reconnecting. If signing fails, keep the installed app. No update path uninstalls either package.
+- The updater accepts only the public latest stable release tagged `civic-<build number>` containing both expected APKs with GitHub SHA-256 digests. The receiving device checks package identity, version and signing certificate.
+
+## Launcher 1.11 and Companion 1.7
+
+Park first. Use Head unit + phone, keep direct OBD polling off, close Torque and pair your Bluetooth Classic ELM327 with the phone. Connect Companion to Honda. In OBD discovery tap Scan adapter and choose the adapter. Stop reader releases it. A new scan is required after disconnecting. The share button sends only the last completed capability report to a destination you choose.
+
+The phone checks nine standard current-data readings and polls the ones that answer. A scan is a snapshot, so unconfirmed readings can be retried. No code clearing or writes to vehicle settings. No enhanced Honda data or body controls. Use the factory instruments for driving.
+
+In Race mode open the car panel and select Dials. With verified RPM the center arc represents 0–8000 RPM and the large digits still show speed. The side gauges use available engine load and throttle position. Coolant below 60 °C tints the detail line blue as a display cue only. Test GPS fallback with Stop reader. Older clients continue without the engine extension.
+
 ## Launcher 1.10 and Companion 1.6
 
 Install both updates for sharper music art. A new launcher asks for larger art on an idle frame. Older pairs continue with thumbnails. The phone sends a center crop of the best available media bitmap up to 352 px and 56 KiB. A source thumbnail can still look soft.
@@ -127,7 +164,7 @@ Use **Mode** on Home or **Settings → Display mode** to select Honda Civic, Por
 
 ## Build
 Open this folder in Android Studio, then **Build → Build APK(s)**, or run `./gradlew assembleRelease`.
-Pushes to `main` also build `app-debug.apk` and `app-release.apk` via GitHub Actions (downloadable from the **Actions** tab).
+Use GitHub Releases for signed upgrades. The Actions downloads are temporary debug builds.
 The release APK is R8-shrunk and has no libraries besides the Kotlin stdlib.
 
 ## Install
