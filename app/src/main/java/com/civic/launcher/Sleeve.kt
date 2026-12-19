@@ -50,7 +50,9 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
         for (v in listOf(song,artist,bar,prev,play,next)) addView(v)
     }
 
-    fun format(large: Boolean, stacked: Boolean) {
+    private var ribbon=false
+    fun format(large: Boolean, stacked: Boolean, horizontal:Boolean=false) {
+        ribbon=horizontal
         full = large
         compact = stacked
         song.maxLines = if (stacked) 1 else 2
@@ -101,6 +103,28 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
         val w = width.toFloat()
         val h = height.toFloat()
         bounds.set(0f,0f,w,h)
+        if(ribbon) {
+            val edge=min(h-18*u,86*u)
+            val x=14*u
+            val y=(h-edge)/2
+            cover.set(x,y,x+edge,y+edge)
+            halo.set(cover)
+            halo.inset(-u,-u)
+            showStatus=false
+            val left=cover.right+13*u
+            val keys=min(w*.35f,174*u)
+            val keyStart=w-keys-9*u
+            val space=(keyStart-left-6*u).coerceAtLeast(1f)
+            val base=if(bar.visibility==GONE) h else h-38*u
+            place(song,left,base/2-21*u,space,25*u)
+            place(artist,left,base/2+5*u,space,20*u)
+            place(prev,keyStart,1*u,keys/3,base)
+            place(play,keyStart+keys/3,1*u,keys/3,base)
+            place(next,keyStart+keys*2/3,1*u,keys/3,base)
+            place(bar,left,base,w-left-12*u,h-base)
+            gradients()
+            return
+        }
         val pad = u*(if (full) 32 else 14)
         val keys = min(h*.33f,u*(if (full) 82 else if (compact) 50 else 64))
         val end = h - keys - (if (full) 40 else if (compact) 5 else 15)*u
@@ -133,7 +157,10 @@ class Sleeve(c: Context, private val fallback: Int, expand: () -> Unit) : ViewGr
     override fun onDraw(c: Canvas) {
         val rad = (if (full) 24 else 16)*u
         val corner = min(rad,cover.width()*.16f)
-        brush.shader = wash
+        if(ribbon) {
+            brush.shader=null
+            brush.color=0x65182c42
+        } else brush.shader = wash
         c.drawRoundRect(bounds,rad,rad,brush)
         brush.shader = null
         brush.color = 0x55ffffff

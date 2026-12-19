@@ -1,6 +1,10 @@
 # Civic Launcher
 
-## Launcher 1.12 and Companion 1.8
+## Launcher 1.13 and Companion 1.8
+
+Panorama is the new default for dashboards without an explicit layout selection. Existing layout preferences remain available. Tap the model name or **More → Mode & layout → Dashboard layout → Panorama**. Tap the car, directions or music for a full view. Back returns home. A long press on the car opens Drive HUD. The weather beside the clock is for the destination town set in Companion. Tap the clock for details. Previously configured layouts can also switch via Maps → Dashboard layout.
+
+**First signing setup** from an authenticated checkout on a trusted computer with JDK 17, Bash and GitHub CLI, run `bash tools/setup-releases.sh --auto` only if starting a new identity. This generates the key and password in ~/.civic-signing and sets encrypted Actions secrets on Flexingg/Honda-Headunit. It refuses to overwrite existing credentials. Move the password to a password manager and back up the key privately. Use the manual steps below for existing personal keys.
 
 Companion has an adaptive instrument icon and a **Civic updates** card. Tap **Check GitHub for both apps** to compare the phone and connected Honda with the latest signed release. Enable daily checks to refresh the status when opening Companion. Downloads and installation always require your action.
 
