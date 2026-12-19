@@ -16,6 +16,7 @@ class Instruments(c:Context):View(c) {
     var right="--"
     var rightLabel="ROUTE %"
     var source=""
+    var raceRpm:Int?=null
     private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign=Paint.Align.CENTER; typeface=Typeface.DEFAULT_BOLD }
     private val bounds=RectF()
     override fun onDraw(canvas:Canvas) {
@@ -39,8 +40,10 @@ class Instruments(c:Context):View(c) {
             p.color=0xff23354b.toInt()
             canvas.drawArc(bounds,138f,264f,false,p)
             p.color=accent
-            value.trim().toFloatOrNull()?.let { v ->
-                canvas.drawArc(bounds,138f,264f*(v/limit).coerceIn(0f,1f),false,p)
+            val tach=if(main) raceRpm else null
+            val fraction=if(tach!=null) tach/8000f else value.trim().toFloatOrNull()?.div(limit)
+            fraction?.let { v ->
+                canvas.drawArc(bounds,138f,264f*v.coerceIn(0f,1f),false,p)
             }
             canvas.save()
             canvas.rotate(228f)
@@ -61,7 +64,11 @@ class Instruments(c:Context):View(c) {
             if(main) {
                 p.textSize=15f
                 p.color=0xffb4ccdf.toInt()
-                canvas.drawText(source.take(20),0f,100f,p)
+                if(tach!=null) {
+                    p.textSize=19f
+                    p.color=Color.WHITE
+                    canvas.drawText("$tach RPM",0f,95f,p)
+                } else canvas.drawText(source.take(20),0f,100f,p)
             }
             canvas.restore()
         }

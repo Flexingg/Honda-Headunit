@@ -86,6 +86,7 @@ class LinkService : Service(), LocationListener {
                         handler.removeCallbacks(timeout)
                         socket = null
                         preview = null
+                        EngineReader.stop("Honda disconnected")
                         journey.pause()
                         tripLine = ""
                         runCatching { gps?.removeUpdates(this) }
@@ -234,6 +235,7 @@ class LinkService : Service(), LocationListener {
         var lastKey: List<Any?> = emptyList()
         var generation = 0
         var lastCover: ByteArray? = null
+        var sendEngine=false
         var hd = false
         var attemptedEdge = 0
         while (link.isConnected && socket === link) {
@@ -290,8 +292,11 @@ class LinkService : Service(), LocationListener {
             output.writeBoolean(response!=null)
             response?.write(output)
             val bands=spectrum.read(music && playing)
-            output.writeByte(bands.size)
+            val engine=if(sendEngine) EngineReader.frame() else null
+            val attached=engine!=null && engine.readings.isNotEmpty()
+            output.writeByte(bands.size + if(attached) 128 else 0)
             output.write(bands)
+            if(attached) engine?.write(output)
             sentPreview = image
             output.flush()
             val command = input.readUnsignedByte()
@@ -347,7 +352,10 @@ class LinkService : Service(), LocationListener {
                 CivicWire.TOGGLE -> if (playing) controls?.pause() else controls?.play()
                 CivicWire.NEXT -> controls?.skipToNext()
                 CivicWire.PREVIOUS -> controls?.skipToPrevious()
-                CivicWire.NONE -> if (target == Artwork.REQUEST) hd = true
+                CivicWire.NONE -> {
+                    if (target == Artwork.REQUEST) hd = true
+                    if (seek == EngineFrame.REQUEST) sendEngine=true
+                }
                 else -> error("Unsupported command")
             }
             Thread.sleep(if (bands.isEmpty()) 400L else 155L)
@@ -358,6 +366,7 @@ class LinkService : Service(), LocationListener {
     override fun onDestroy() {
         destroyed = true
         handler.removeCallbacksAndMessages(null)
+        EngineReader.stop()
         journey.finish()
         tripLine = ""
         clearRoute()

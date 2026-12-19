@@ -2,6 +2,7 @@ package com.civic.launcher
 
 import com.civic.shared.Dashboard
 import com.civic.shared.DashboardState
+import com.civic.shared.Metric.*
 import com.civic.shared.Panel
 import com.civic.shared.NavMode
 import com.civic.shared.Maneuver
@@ -100,6 +101,17 @@ class HomeActivity : Activity() {
         val useRevs=revs!=null && (options.getBoolean("revs",false) || percent==null)
         gauges.rightLabel=when { useRevs -> "RPM"; percent!=null -> "ROUTE %"; else -> "TIME" }
         gauges.right=if(useRevs) revs.toString() else percent?.toString() ?: clock.text.toString()
+        gauges.raceRpm=null
+        if(mode==DisplayMode.RACE && NativeData.enabled(this)) {
+            val frame=CompanionLink.engine
+            gauges.raceRpm=frame[RPM]
+            frame[LOAD]?.let { gauges.leftLabel="LOAD %"; gauges.left=it.toString() }
+            frame[THROTTLE]?.let { gauges.rightLabel="THROTTLE %"; gauges.right=it.toString() }
+            if(gauges.rightLabel=="RPM" && gauges.raceRpm!=null) {
+                gauges.rightLabel="TIME"
+                gauges.right=clock.text.toString()
+            }
+        }
         gauges.invalidate()
     }
     private fun appearance(t:MediaBridge.Track?=CompanionLink.track) {
@@ -137,6 +149,32 @@ class HomeActivity : Activity() {
     private val nativeData: NativeData by lazy { NativeData(this) { showNative() } }
     private fun showNative() {
         val data = nativeData
+        val frame=CompanionLink.engine
+        if(frame.readings.isNotEmpty()) {
+            val velocity=frame[SPEED]?.toFloat()
+            val current=velocity ?: data.speed
+            carArt.speed(current)
+            speed.text=CarBus.speedValue(this,current ?: Float.NaN)
+            obdState.text=if(velocity!=null) "Phone OBD" else data.source
+            val revs=frame[RPM]
+            rpm.text=revs?.let { "$it RPM" }.orEmpty()
+            rpmBar.setRpm(revs?.toFloat() ?: Float.NaN)
+            rpmBar.visible(revs!=null)
+            (rpm.parent as View).visible(revs!=null)
+            val coolant=frame[COOLANT]
+            carLine.setTextColor(if(coolant!=null && coolant<60) 0xff80dcff.toInt() else -1)
+            carLine.text=listOfNotNull(
+                coolant?.let { CarBus.temp(this,it.toFloat())+" coolant" },
+                frame[LOAD]?.let { "Load $it%" },
+                frame[THROTTLE]?.let { "Thr $it%" },
+                frame[INTAKE]?.let { CarBus.temp(this,it.toFloat())+" intake" },
+                frame[FUEL]?.let { "Fuel $it%" },
+                frame[PRESSURE]?.let { "$it kPa" },
+                frame[VOLTS]?.let { "%.1f V".format(it/1000f) }
+            ).take(if(rendered?.focus==Panel.CAR) 4 else 2).joinToString("  ·  ").ifBlank { data.detail }
+            instrumentPanel()
+            return
+        }
         carArt.speed(data.speed)
         speed.text = CarBus.speedValue(this, data.speed ?: Float.NaN)
         obdState.text = data.source
@@ -234,7 +272,7 @@ class HomeActivity : Activity() {
         CompanionLink.onGuidance = ::showGuide
         showGuide()
         MediaBridge.listener = ::showTrack; showTrack(CompanionLink.track ?: MediaBridge.last)
-        if (NativeData.enabled(this)) nativeData.start()
+        if (NativeData.enabled(this)) { CompanionLink.onEngine=::showNative; nativeData.start() }
         else {
             CompanionLink.start(this)
             CarBus.add(carListener)
@@ -250,6 +288,7 @@ class HomeActivity : Activity() {
         CompanionLink.onGuidance = null
         carArt.speed(null)
         queueDialog?.dismiss()
+        CompanionLink.onEngine=null
         nativeData.stop()
         super.onPause()
         runCatching { unregisterReceiver(tick) }; MediaBridge.listener = null; CarBus.remove(carListener)

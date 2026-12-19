@@ -197,6 +197,20 @@ class PhoneActivity : Activity() {
         val info = account.line("",14,soft,6)
         val link = account.action("Link Spotify") { SpotifyQueue.configure(this) }
         body.action("Wireless launcher update") { UpdateSender.menu(this) }
+        val engine=body.card()
+        engine.line("OBD discovery",21,bold=true)
+        engine.line("Bluetooth Classic ELM327  ·  Read only",14,ice,6)
+        val obdStatus=engine.line("",15,soft,10)
+        val obdButton=engine.action("Scan adapter") { EngineReader.choose(this) }
+        val obdReport=engine.line("",14,soft,10)
+        engine.action("Share last scan") {
+            val reportText=prefs.getString("engineReport",null)
+            if(reportText==null) Toast.makeText(this,"Scan an adapter first",Toast.LENGTH_SHORT).show()
+            else startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type="text/plain"
+                putExtra(Intent.EXTRA_TEXT,reportText)
+            },"Share OBD report"))
+        }
         val records = body.card()
         records.line("Vehicle discovery",21,bold=true)
         reportStatus = records.line("",14,soft,6)
@@ -229,6 +243,9 @@ class PhoneActivity : Activity() {
         }
         var nextRefresh=0L
         paintLive = {
+            obdStatus.text=EngineReader.note
+            obdButton.text=if(EngineReader.running) "Stop reader" else "Scan adapter"
+            obdReport.text=prefs.getString("engineReport","")
             val live = LinkService.preview
             stream.visibility = if (Build.VERSION.SDK_INT >= 34 && live != null) View.VISIBLE else View.GONE
             stream.text = if (MapPreview.active) "Stop map preview" else "Share map preview"

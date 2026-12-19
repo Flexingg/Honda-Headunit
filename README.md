@@ -1,5 +1,13 @@
 # Civic Launcher
 
+## Launcher 1.11 and Companion 1.7
+
+Park first. Use Head unit + phone, keep direct OBD polling off, close Torque and pair your Bluetooth Classic ELM327 with the phone. Connect Companion to Honda. In OBD discovery tap Scan adapter and choose the adapter. Stop reader releases it. A new scan is required after disconnecting. The share button sends only the last completed capability report to a destination you choose.
+
+The phone checks nine standard current-data readings and polls the ones that answer. A scan is a snapshot, so unconfirmed readings can be retried. No code clearing or writes to vehicle settings. No enhanced Honda data or body controls. Use the factory instruments for driving.
+
+In Race mode open the car panel and select Dials. With verified RPM the center arc represents 0–8000 RPM and the large digits still show speed. The side gauges use available engine load and throttle position. Coolant below 60 °C tints the detail line blue as a display cue only. Test GPS fallback with Stop reader. Older clients continue without the engine extension.
+
 ## Launcher 1.10 and Companion 1.6
 
 Install both updates for sharper music art. A new launcher asks for larger art on an idle frame. Older pairs continue with thumbnails. The phone sends a center crop of the best available media bitmap up to 352 px and 56 KiB. A source thumbnail can still look soft.
