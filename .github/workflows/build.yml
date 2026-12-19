@@ -27,9 +27,23 @@ jobs:
       - name: Test discovery comparisons
         run: ./gradlew :discovery:testDebugUnitTest
 
-      - name: Build Debug and Release APKs
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+      - name: Build unsigned release candidates
+        env:
+          CIVIC_BUILD_NUMBER: "9000"
+        run: ./gradlew assembleRelease --stacktrace
 
+      - name: Build temporary APKs
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Verify release signing with a disposable test key
+        env:
+          CIVIC_BUILD_NUMBER: "9000"
+          PASSWORD: "disposable-ci-test"
+        run: |
+          keyfile="$RUNNER_TEMP/test-key.p12"
+          keytool -genkeypair -keystore "$keyfile" -storetype PKCS12 -alias civic -storepass:env PASSWORD -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable test"
+          bash tools/sign-pair.sh "$keyfile"
+          rm -f "$keyfile" civic-launcher.apk civic-companion.apk
       - name: Upload temporary launcher test build
         uses: actions/upload-artifact@v4
         with:

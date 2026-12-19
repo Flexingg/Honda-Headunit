@@ -57,17 +57,7 @@ jobs:
           trap 'rm -f "$keyfile"' EXIT
           printf '%s' "$KEY" | base64 -d > "$keyfile"
           unset KEY
-          tools="$ANDROID_HOME/build-tools/34.0.0"
-          for module in app phone; do
-            name=launcher
-            if [[ "$module" == phone ]]; then name=companion; fi
-            unsigned="$module/build/outputs/apk/release/$module-release-unsigned.apk"
-            apk="civic-$name.apk"
-            "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias civic --ks-pass env:PASSWORD --key-pass env:PASSWORD --v1-signing-enabled true --v2-signing-enabled true --out "$apk" "$unsigned"
-            "$tools/apksigner" verify --verbose --print-certs "$apk"
-            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$name.txt"
-            grep -F "package: name='com.civic.$name' versionCode='$CIVIC_BUILD_NUMBER'" "$RUNNER_TEMP/$name.txt"
-          done
+          bash tools/sign-pair.sh "$keyfile"
       - name: Publish complete update pair
         if: steps.signing.outputs.ready == 'yes'
         env:

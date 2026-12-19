@@ -1,5 +1,26 @@
 # Civic Launcher
 
+## Launcher 1.12 and Companion 1.8
+
+Companion has an adaptive instrument icon and a **Civic updates** card. Tap **Check GitHub for both apps** to compare the phone and connected Honda with the latest signed release. Enable daily checks to refresh the status when opening Companion. Downloads and installation always require your action.
+
+### Enable stable updates once
+
+Keep the original signing key if you have it. Android checks the package name and certificate on every update. A new key cannot replace a differently signed debug install. Keep the working copy if Android reports a conflict. Always keep the factory Home available. The signed release channel is separate from temporary pull request builds.
+
+1. Use a trusted computer with Bash, JDK 17 and GitHub CLI. Sign in with `gh auth login` using a repository administrator account. Review the release workflow and restrict write access to trusted maintainers.
+2. In a trusted checkout run `bash tools/setup-releases.sh` to reuse the personal PKCS12 key at `~/.civic-signing/personal.p12` (alias `civic`, shared store and key password). Set CIVIC_KEYSTORE for a different absolute path. Only when starting a new signing identity use `bash tools/setup-releases.sh --create`. Back up the file and password separately and securely. Never paste them into chats, issues or source control.
+3. Confirm the fingerprint. The script asks before storing the keystore and password as encrypted Actions secrets. It refuses to overwrite existing secrets. If either secret already exists, check the repository settings and restore the original pair. Workflows with secret access must remain trusted.
+4. Once merged, run **Actions → Signed Civic release → Run workflow** on main. Subsequent main pushes automatically publish both APKs after the release job tests and verifies them. Without credentials the job skips publishing. The version code is 10000 plus the release workflow run number. Keep the workflow counter increasing.
+5. For the first installation use **civic-companion.apk** and **civic-launcher.apk** from the same [GitHub release](https://github.com/Flexingg/Honda-Headunit/releases/latest). Later, use Companion to update in place. Avoid installing temporary Actions builds over the signed apps.
+
+### Verify on a parked vehicle
+
+- Choose **Update phone** to download, verify and open Android's installer. Android may first ask to allow this source. Return and tap the update again. Confirm that pairing and preferences survive.
+- Reconnect Companion. On Honda select **Mode → Wireless update**, then choose **Send to Honda** on the phone. Confirm installation on the head unit. Older launchers cannot report their build number and check the version during transfer instead.
+- Reopen Companion and check again. Both should show **Up to date** after reconnecting. If signing fails, keep the installed app. No update path uninstalls either package.
+- The updater accepts only the public latest stable release tagged `civic-<build number>` containing both expected APKs with GitHub SHA-256 digests. The receiving device checks package identity, version and signing certificate.
+
 ## Launcher 1.11 and Companion 1.7
 
 Park first. Use Head unit + phone, keep direct OBD polling off, close Torque and pair your Bluetooth Classic ELM327 with the phone. Connect Companion to Honda. In OBD discovery tap Scan adapter and choose the adapter. Stop reader releases it. A new scan is required after disconnecting. The share button sends only the last completed capability report to a destination you choose.
@@ -135,7 +156,7 @@ Use **Mode** on Home or **Settings → Display mode** to select Honda Civic, Por
 
 ## Build
 Open this folder in Android Studio, then **Build → Build APK(s)**, or run `./gradlew assembleRelease`.
-Pushes to `main` also build `app-debug.apk` and `app-release.apk` via GitHub Actions (downloadable from the **Actions** tab).
+Use GitHub Releases for signed upgrades. The Actions downloads are temporary debug builds.
 The release APK is R8-shrunk and has no libraries besides the Kotlin stdlib.
 
 ## Install
