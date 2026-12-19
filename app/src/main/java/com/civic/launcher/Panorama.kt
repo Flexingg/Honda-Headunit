@@ -45,8 +45,9 @@ class Panorama(c:Context,mode:DisplayMode,carTap:()->Unit,hud:()->Unit,
         setOnClickListener { style() }
         contentDescription=mode.title+" • change mode"
     },27,4,231,48)
-    private val speed=put(title(48),26,44,100,58)
-    private val units=put(title(17,pale),132,59,65,38)
+    private val speed=title(48).wrap()
+    private val units=title(17,pale).apply { setPadding((10*unit).roundToInt(),(16*unit).roundToInt(),0,0) }.wrap()
+    private val velocity=put(context.row(speed,units,gravity=Gravity.CENTER_VERTICAL),26,44,196,58)
     private val source=put(title(14,pale).apply { gravity=Gravity.END or Gravity.CENTER_VERTICAL },226,335,228,24)
     private val details=put(title(15),27,335,195,24)
     private val time=put(title(75,-1,LIGHT),492,43,289,91)
@@ -81,7 +82,7 @@ class Panorama(c:Context,mode:DisplayMode,carTap:()->Unit,hud:()->Unit,
         day.setOnClickListener { trip() }
         conditions.setOnClickListener { trip() }
         temperature.setOnClickListener { trip() }
-        speed.setOnClickListener { carTap() }
+        velocity.setOnClickListener { carTap() }
     }
     private fun TextView.update(value:CharSequence) {
         if(text.toString()!=value.toString()) text=value
